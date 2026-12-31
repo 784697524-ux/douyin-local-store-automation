@@ -188,3 +188,15 @@ MIT
 - [林客和来客佣金设置分支](https://github.com/784697524-ux/douyin-local-store-automation/tree/linke-laike-commission)
 
 佣金分支的运行手册见 [commission/DAILY_COMMISSION_SYNC.md](https://github.com/784697524-ux/douyin-local-store-automation/blob/linke-laike-commission/commission/DAILY_COMMISSION_SYNC.md)。
+
+
+## 已整合能力
+
+广告技能已整合到 `ads/` 目录，保留了原仓库的源码、钉钉 AI 表资源、运行时、参考文档和测试。
+
+- [广告技能说明](ads/README.md)
+- [广告自动化源码](ads/scripts/local_ads.py)
+- [广告运行时](ads/scripts/runtime/)
+- [广告数据契约](ads/references/data-contract.md)
+
+达人采集和林客/来客佣金设置仍分别放在 `talent-info` 与 `linke-laike-commission` 分支。
