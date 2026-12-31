@@ -1,0 +1,333 @@
+{
+  "version": "workflow-dsl/v1",
+  "name": "04 自动写入：仪表盘数据源",
+  "trigger": "start",
+  "steps": {
+    "start": {
+      "type": "WhenRecordCreated",
+      "next": "parse",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "mustHaveFields": "@@FIELD:runs:queue_payload@@",
+        "where": {
+          "left": "@@FIELD:runs:queue_kind@@",
+          "op": "EQ",
+          "right": "dashboard"
+        }
+      }
+    },
+    "parse": {
+      "type": "Python",
+      "next": "dashboard_rows",
+      "data": {
+        "code": "def main(params: dict):\n    import json, base64, zlib\n    payload = params['payload']\n    if payload.startswith('b64z:'):\n        data = json.loads(zlib.decompress(base64.b64decode(payload[5:])))\n    elif payload.startswith('b64:'):\n        data = json.loads(base64.b64decode(payload[4:]))\n    else:\n        raise ValueError('旧版测试数据，请重新点击账户查询生成新任务')\n    return {'rows': [base64.b64encode(json.dumps(row, ensure_ascii=False).encode()).decode() for row in data]}\n",
+        "params": [
+          {
+            "name": "payload",
+            "type": "string",
+            "value": {
+              "ref": "$.start.@@FIELD:runs:queue_payload@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "rows": [
+              ""
+            ]
+          }
+        }
+      }
+    },
+    "dashboard_rows": {
+      "type": "Loop",
+      "loopEntry": "row",
+      "data": {
+        "mode": "array",
+        "items": {
+          "ref": "$.parse.result.rows[*]"
+        },
+        "maxRuns": 100
+      },
+      "next": "result"
+    },
+    "dashboard_find": {
+      "type": "FindRecords",
+      "next": "dashboard_exists",
+      "data": {
+        "sheetId": "@@TABLE:dashboard_source@@",
+        "where": {
+          "left": "@@FIELD:dashboard_source:data_key@@",
+          "op": "EQ",
+          "right": {
+            "ref": "$.row.result.data_key"
+          }
+        },
+        "outputFields": [
+          "rowId"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "dashboard_exists": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "dashboard_update"
+        },
+        {
+          "id": "default",
+          "to": "dashboard_create"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.dashboard_find.records[*].rowId"
+            },
+            "op": "EXIST"
+          }
+        }
+      }
+    },
+    "dashboard_update": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:dashboard_source@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:dashboard_source:data_key@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.row.result.data_key"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:dashboard_source:data_key@@": {
+            "ref": "$.row.result.data_key"
+          },
+          "@@FIELD:dashboard_source:stat_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:runs:stat_date@@"
+            }
+          },
+          "@@FIELD:dashboard_source:local_account_id@@": {
+            "ref": "$.row.result.local_account_id"
+          },
+          "@@FIELD:dashboard_source:account_name@@": {
+            "ref": "$.row.result.account_name"
+          },
+          "@@FIELD:dashboard_source:data_type@@": {
+            "option": {
+              "ref": "$.row.result.data_type"
+            }
+          },
+          "@@FIELD:dashboard_source:subtype@@": {
+            "ref": "$.row.result.subtype"
+          },
+          "@@FIELD:dashboard_source:object_type@@": {
+            "ref": "$.row.result.object_type"
+          },
+          "@@FIELD:dashboard_source:object_id@@": {
+            "ref": "$.row.result.object_id"
+          },
+          "@@FIELD:dashboard_source:object_name@@": {
+            "ref": "$.row.result.object_name"
+          },
+          "@@FIELD:dashboard_source:cost@@": {
+            "ref": "$.row.result.cost"
+          },
+          "@@FIELD:dashboard_source:show@@": {
+            "ref": "$.row.result.show_count"
+          },
+          "@@FIELD:dashboard_source:click@@": {
+            "ref": "$.row.result.click_count"
+          },
+          "@@FIELD:dashboard_source:orders@@": {
+            "ref": "$.row.result.order_count"
+          },
+          "@@FIELD:dashboard_source:amount@@": {
+            "ref": "$.row.result.order_amount"
+          },
+          "@@FIELD:dashboard_source:roi@@": {
+            "ref": "$.row.result.pay_roi"
+          },
+          "@@FIELD:dashboard_source:source_table@@": {
+            "ref": "$.row.result.source_table"
+          },
+          "@@FIELD:dashboard_source:source_key@@": {
+            "ref": "$.row.result.source_key"
+          },
+          "@@FIELD:dashboard_source:run@@": {
+            "ref": "$.row.result.run_id"
+          },
+          "@@FIELD:dashboard_source:sync_time@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          }
+        }
+      }
+    },
+    "dashboard_create": {
+      "type": "CreateRecord",
+      "data": {
+        "sheetId": "@@TABLE:dashboard_source@@",
+        "values": {
+          "@@FIELD:dashboard_source:data_key@@": {
+            "ref": "$.row.result.data_key"
+          },
+          "@@FIELD:dashboard_source:stat_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:runs:stat_date@@"
+            }
+          },
+          "@@FIELD:dashboard_source:local_account_id@@": {
+            "ref": "$.row.result.local_account_id"
+          },
+          "@@FIELD:dashboard_source:account_name@@": {
+            "ref": "$.row.result.account_name"
+          },
+          "@@FIELD:dashboard_source:data_type@@": {
+            "option": {
+              "ref": "$.row.result.data_type"
+            }
+          },
+          "@@FIELD:dashboard_source:subtype@@": {
+            "ref": "$.row.result.subtype"
+          },
+          "@@FIELD:dashboard_source:object_type@@": {
+            "ref": "$.row.result.object_type"
+          },
+          "@@FIELD:dashboard_source:object_id@@": {
+            "ref": "$.row.result.object_id"
+          },
+          "@@FIELD:dashboard_source:object_name@@": {
+            "ref": "$.row.result.object_name"
+          },
+          "@@FIELD:dashboard_source:cost@@": {
+            "ref": "$.row.result.cost"
+          },
+          "@@FIELD:dashboard_source:show@@": {
+            "ref": "$.row.result.show_count"
+          },
+          "@@FIELD:dashboard_source:click@@": {
+            "ref": "$.row.result.click_count"
+          },
+          "@@FIELD:dashboard_source:orders@@": {
+            "ref": "$.row.result.order_count"
+          },
+          "@@FIELD:dashboard_source:amount@@": {
+            "ref": "$.row.result.order_amount"
+          },
+          "@@FIELD:dashboard_source:roi@@": {
+            "ref": "$.row.result.pay_roi"
+          },
+          "@@FIELD:dashboard_source:source_table@@": {
+            "ref": "$.row.result.source_table"
+          },
+          "@@FIELD:dashboard_source:source_key@@": {
+            "ref": "$.row.result.source_key"
+          },
+          "@@FIELD:dashboard_source:run@@": {
+            "ref": "$.row.result.run_id"
+          },
+          "@@FIELD:dashboard_source:sync_time@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          }
+        }
+      }
+    },
+    "row": {
+      "type": "Python",
+      "next": "dashboard_find",
+      "data": {
+        "code": "def main(params: dict):\n    import json, base64\n    return json.loads(base64.b64decode(params['item']))\n",
+        "params": [
+          {
+            "name": "item",
+            "type": "string",
+            "value": {
+              "ref": "$.dashboard_rows.item"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "data_key": "",
+            "stat_date": "",
+            "local_account_id": "",
+            "account_name": "",
+            "data_type": "",
+            "subtype": "",
+            "object_type": "",
+            "object_id": "",
+            "object_name": "",
+            "cost": 0,
+            "show_count": 0,
+            "click_count": 0,
+            "order_count": 0,
+            "order_amount": 0,
+            "pay_roi": 0,
+            "source_table": "",
+            "source_key": "",
+            "run_id": "",
+            "sync_time": ""
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "Python",
+      "next": "done",
+      "data": {
+        "code": "def main(params: dict):\n    code = params.get('code') or ''\n    return {'status': '失败' if code == 'API_FAILED' else '部分成功' if code else '成功'}\n",
+        "params": [
+          {
+            "name": "code",
+            "type": "string",
+            "value": {
+              "ref": "$.start.@@FIELD:runs:error_code@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "status": "成功"
+          }
+        }
+      }
+    },
+    "done": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "target": {
+          "type": "previous",
+          "step": "start",
+          "rowId": {
+            "ref": "$.start.rowId"
+          }
+        },
+        "values": {
+          "@@FIELD:runs:status@@": {
+            "option": {
+              "ref": "$.result.result.status"
+            }
+          }
+        }
+      }
+    }
+  }
+}
