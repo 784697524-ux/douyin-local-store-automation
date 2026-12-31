@@ -1,0 +1,4 @@
+interface:
+  display_name: "抖音本地推数据助手"
+  short_description: "查询标准、权益与全域投放数据，导出中文报表或搭建钉钉 AI 表自动化"
+  default_prompt: "使用 $douyin-local-ads-skill 查询我的本地推投放数据，或搭建钉钉 AI 表和自动化。"
