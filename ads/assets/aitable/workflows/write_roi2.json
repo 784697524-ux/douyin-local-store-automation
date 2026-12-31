@@ -1,0 +1,355 @@
+{
+  "version": "workflow-dsl/v1",
+  "name": "03 自动写入：全域投放数据",
+  "trigger": "start",
+  "steps": {
+    "start": {
+      "type": "WhenRecordCreated",
+      "next": "parse",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "mustHaveFields": "@@FIELD:runs:queue_payload@@",
+        "where": {
+          "left": "@@FIELD:runs:queue_kind@@",
+          "op": "EQ",
+          "right": "roi2"
+        }
+      }
+    },
+    "parse": {
+      "type": "Python",
+      "next": "roi2_rows",
+      "data": {
+        "code": "def main(params: dict):\n    import json, base64, zlib\n    payload = params['payload']\n    if payload.startswith('b64z:'):\n        data = json.loads(zlib.decompress(base64.b64decode(payload[5:])))\n    elif payload.startswith('b64:'):\n        data = json.loads(base64.b64decode(payload[4:]))\n    else:\n        raise ValueError('旧版测试数据，请重新点击账户查询生成新任务')\n    return {'rows': [base64.b64encode(json.dumps(row, ensure_ascii=False).encode()).decode() for row in data]}\n",
+        "params": [
+          {
+            "name": "payload",
+            "type": "string",
+            "value": {
+              "ref": "$.start.@@FIELD:runs:queue_payload@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "rows": [
+              ""
+            ]
+          }
+        }
+      }
+    },
+    "roi2_rows": {
+      "type": "Loop",
+      "loopEntry": "row",
+      "data": {
+        "mode": "array",
+        "items": {
+          "ref": "$.parse.result.rows[*]"
+        },
+        "maxRuns": 100
+      },
+      "next": "result"
+    },
+    "roi2_find": {
+      "type": "FindRecords",
+      "next": "roi2_exists",
+      "data": {
+        "sheetId": "@@TABLE:roi2@@",
+        "where": {
+          "left": "@@FIELD:roi2:data_key@@",
+          "op": "EQ",
+          "right": {
+            "ref": "$.row.result.data_key"
+          }
+        },
+        "outputFields": [
+          "rowId"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "roi2_exists": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "roi2_update"
+        },
+        {
+          "id": "default",
+          "to": "roi2_create"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.roi2_find.records[*].rowId"
+            },
+            "op": "EXIST"
+          }
+        }
+      }
+    },
+    "roi2_update": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:roi2@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:roi2:data_key@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.row.result.data_key"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:roi2:data_key@@": {
+            "ref": "$.row.result.data_key"
+          },
+          "@@FIELD:roi2:stat_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:runs:stat_date@@"
+            }
+          },
+          "@@FIELD:roi2:local_account_id@@": {
+            "ref": "$.row.result.local_account_id"
+          },
+          "@@FIELD:roi2:account_name@@": {
+            "ref": "$.row.result.account_name"
+          },
+          "@@FIELD:roi2:type@@": {
+            "option": {
+              "ref": "$.row.result.roi2_type"
+            }
+          },
+          "@@FIELD:roi2:grain@@": {
+            "option": {
+              "ref": "$.row.result.data_grain"
+            }
+          },
+          "@@FIELD:roi2:object_id@@": {
+            "ref": "$.row.result.object_id"
+          },
+          "@@FIELD:roi2:object_name@@": {
+            "ref": "$.row.result.object_name"
+          },
+          "@@FIELD:roi2:cost@@": {
+            "ref": "$.row.result.cost"
+          },
+          "@@FIELD:roi2:show@@": {
+            "ref": "$.row.result.show_count"
+          },
+          "@@FIELD:roi2:watch@@": {
+            "ref": "$.row.result.watch_count"
+          },
+          "@@FIELD:roi2:orders@@": {
+            "ref": "$.row.result.order_count"
+          },
+          "@@FIELD:roi2:amount@@": {
+            "ref": "$.row.result.order_amount"
+          },
+          "@@FIELD:roi2:roi@@": {
+            "ref": "$.row.result.pay_roi"
+          },
+          "@@FIELD:roi2:cpa@@": {
+            "ref": "$.row.result.cost_per_order"
+          },
+          "@@FIELD:roi2:available_status@@": {
+            "option": {
+              "ref": "$.row.result.metric_availability"
+            }
+          },
+          "@@FIELD:roi2:run@@": {
+            "ref": "$.row.result.run_id"
+          },
+          "@@FIELD:roi2:sync_time@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:roi2:source@@": {
+            "ref": "$.row.result.source"
+          },
+          "@@FIELD:roi2:scope_note@@": {
+            "ref": "$.row.result.scope_note"
+          },
+          "@@FIELD:roi2:raw_json@@": {
+            "ref": "$.row.result.raw_json"
+          }
+        }
+      }
+    },
+    "roi2_create": {
+      "type": "CreateRecord",
+      "data": {
+        "sheetId": "@@TABLE:roi2@@",
+        "values": {
+          "@@FIELD:roi2:data_key@@": {
+            "ref": "$.row.result.data_key"
+          },
+          "@@FIELD:roi2:stat_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:runs:stat_date@@"
+            }
+          },
+          "@@FIELD:roi2:local_account_id@@": {
+            "ref": "$.row.result.local_account_id"
+          },
+          "@@FIELD:roi2:account_name@@": {
+            "ref": "$.row.result.account_name"
+          },
+          "@@FIELD:roi2:type@@": {
+            "option": {
+              "ref": "$.row.result.roi2_type"
+            }
+          },
+          "@@FIELD:roi2:grain@@": {
+            "option": {
+              "ref": "$.row.result.data_grain"
+            }
+          },
+          "@@FIELD:roi2:object_id@@": {
+            "ref": "$.row.result.object_id"
+          },
+          "@@FIELD:roi2:object_name@@": {
+            "ref": "$.row.result.object_name"
+          },
+          "@@FIELD:roi2:cost@@": {
+            "ref": "$.row.result.cost"
+          },
+          "@@FIELD:roi2:show@@": {
+            "ref": "$.row.result.show_count"
+          },
+          "@@FIELD:roi2:watch@@": {
+            "ref": "$.row.result.watch_count"
+          },
+          "@@FIELD:roi2:orders@@": {
+            "ref": "$.row.result.order_count"
+          },
+          "@@FIELD:roi2:amount@@": {
+            "ref": "$.row.result.order_amount"
+          },
+          "@@FIELD:roi2:roi@@": {
+            "ref": "$.row.result.pay_roi"
+          },
+          "@@FIELD:roi2:cpa@@": {
+            "ref": "$.row.result.cost_per_order"
+          },
+          "@@FIELD:roi2:available_status@@": {
+            "option": {
+              "ref": "$.row.result.metric_availability"
+            }
+          },
+          "@@FIELD:roi2:run@@": {
+            "ref": "$.row.result.run_id"
+          },
+          "@@FIELD:roi2:sync_time@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:roi2:source@@": {
+            "ref": "$.row.result.source"
+          },
+          "@@FIELD:roi2:scope_note@@": {
+            "ref": "$.row.result.scope_note"
+          },
+          "@@FIELD:roi2:raw_json@@": {
+            "ref": "$.row.result.raw_json"
+          }
+        }
+      }
+    },
+    "row": {
+      "type": "Python",
+      "next": "roi2_find",
+      "data": {
+        "code": "def main(params: dict):\n    import json, base64\n    return json.loads(base64.b64decode(params['item']))\n",
+        "params": [
+          {
+            "name": "item",
+            "type": "string",
+            "value": {
+              "ref": "$.roi2_rows.item"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "data_key": "",
+            "stat_date": "",
+            "local_account_id": "",
+            "account_name": "",
+            "roi2_type": "",
+            "data_grain": "",
+            "object_id": "",
+            "object_name": "",
+            "cost": 0,
+            "show_count": 0,
+            "watch_count": 0,
+            "order_count": 0,
+            "order_amount": 0,
+            "pay_roi": 0,
+            "cost_per_order": 0,
+            "metric_availability": "",
+            "run_id": "",
+            "sync_time": "",
+            "source": "",
+            "scope_note": "",
+            "raw_json": ""
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "Python",
+      "next": "done",
+      "data": {
+        "code": "def main(params: dict):\n    code = params.get('code') or ''\n    return {'status': '失败' if code == 'API_FAILED' else '部分成功' if code else '成功'}\n",
+        "params": [
+          {
+            "name": "code",
+            "type": "string",
+            "value": {
+              "ref": "$.start.@@FIELD:runs:error_code@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "status": "成功"
+          }
+        }
+      }
+    },
+    "done": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "target": {
+          "type": "previous",
+          "step": "start",
+          "rowId": {
+            "ref": "$.start.rowId"
+          }
+        },
+        "values": {
+          "@@FIELD:runs:status@@": {
+            "option": {
+              "ref": "$.result.result.status"
+            }
+          }
+        }
+      }
+    }
+  }
+}
