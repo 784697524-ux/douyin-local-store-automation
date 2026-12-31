@@ -1,0 +1,928 @@
+{
+  "version": "workflow-dsl/v1",
+  "name": "02 自动写入：标准及权益项目明细",
+  "trigger": "start",
+  "steps": {
+    "start": {
+      "type": "WhenRecordCreated",
+      "next": "parse",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "mustHaveFields": "@@FIELD:runs:queue_payload@@",
+        "where": {
+          "left": "@@FIELD:runs:queue_kind@@",
+          "op": "EQ",
+          "right": "standard"
+        }
+      }
+    },
+    "parse": {
+      "type": "Python",
+      "next": "standard_rows",
+      "data": {
+        "code": "def main(params: dict):\n    import json, base64, zlib\n    payload = params['payload']\n    if payload.startswith('b64z:'):\n        data = json.loads(zlib.decompress(base64.b64decode(payload[5:])))\n    elif payload.startswith('b64:'):\n        data = json.loads(base64.b64decode(payload[4:]))\n    else:\n        raise ValueError('旧版测试数据，请重新点击账户查询生成新任务')\n    return {'rows': [base64.b64encode(json.dumps(row, ensure_ascii=False).encode()).decode() for row in data]}\n",
+        "params": [
+          {
+            "name": "payload",
+            "type": "string",
+            "value": {
+              "ref": "$.start.@@FIELD:runs:queue_payload@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "rows": [
+              ""
+            ]
+          }
+        }
+      }
+    },
+    "standard_rows": {
+      "type": "Loop",
+      "loopEntry": "row",
+      "data": {
+        "mode": "array",
+        "items": {
+          "ref": "$.parse.result.rows[*]"
+        },
+        "maxRuns": 100
+      },
+      "next": "result"
+    },
+    "standard_find": {
+      "type": "FindRecords",
+      "next": "standard_exists",
+      "data": {
+        "sheetId": "@@TABLE:standard@@",
+        "where": {
+          "left": "@@FIELD:standard:data_key@@",
+          "op": "EQ",
+          "right": {
+            "ref": "$.row.result.data_key"
+          }
+        },
+        "outputFields": [
+          "rowId"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "standard_exists": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "standard_update"
+        },
+        {
+          "id": "default",
+          "to": "standard_create"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.standard_find.records[*].rowId"
+            },
+            "op": "EXIST"
+          }
+        }
+      }
+    },
+    "standard_update": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:standard@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:standard:data_key@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.row.result.data_key"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:standard:data_key@@": {
+            "ref": "$.row.result.data_key"
+          },
+          "@@FIELD:standard:stat_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:runs:stat_date@@"
+            }
+          },
+          "@@FIELD:standard:local_account_id@@": {
+            "ref": "$.row.result.local_account_id"
+          },
+          "@@FIELD:standard:account_name@@": {
+            "ref": "$.row.result.account_name"
+          },
+          "@@FIELD:standard:project_id@@": {
+            "ref": "$.row.result.project_id"
+          },
+          "@@FIELD:standard:project_name@@": {
+            "ref": "$.row.result.project_name"
+          },
+          "@@FIELD:standard:subtype@@": {
+            "option": {
+              "ref": "$.row.result.promotion_type"
+            }
+          },
+          "@@FIELD:standard:raw_marketing@@": {
+            "ref": "$.row.result.marketing_goal_raw"
+          },
+          "@@FIELD:standard:raw_delivery_scene@@": {
+            "ref": "$.row.result.local_delivery_scene_raw"
+          },
+          "@@FIELD:standard:status@@": {
+            "ref": "$.row.result.project_status"
+          },
+          "@@FIELD:standard:create@@": {
+            "ref": "$.row.result.project_create_time"
+          },
+          "@@FIELD:standard:start@@": {
+            "ref": "$.row.result.delivery_start_date"
+          },
+          "@@FIELD:standard:end@@": {
+            "ref": "$.row.result.delivery_end_date"
+          },
+          "@@FIELD:standard:poi_id@@": {
+            "ref": "$.row.result.poi_id"
+          },
+          "@@FIELD:standard:poi_name@@": {
+            "ref": "$.row.result.poi_name"
+          },
+          "@@FIELD:standard:budget@@": {
+            "ref": "$.row.result.budget"
+          },
+          "@@FIELD:standard:bid@@": {
+            "ref": "$.row.result.bid"
+          },
+          "@@FIELD:standard:cost@@": {
+            "ref": "$.row.result.cost"
+          },
+          "@@FIELD:standard:show@@": {
+            "ref": "$.row.result.show_count"
+          },
+          "@@FIELD:standard:click@@": {
+            "ref": "$.row.result.click_count"
+          },
+          "@@FIELD:standard:orders@@": {
+            "ref": "$.row.result.order_count"
+          },
+          "@@FIELD:standard:amount@@": {
+            "ref": "$.row.result.order_amount"
+          },
+          "@@FIELD:standard:roi@@": {
+            "ref": "$.row.result.pay_roi"
+          },
+          "@@FIELD:standard:poi_recommend@@": {
+            "ref": "$.row.result.poi_recommend_count"
+          },
+          "@@FIELD:standard:total_play@@": {
+            "ref": "$.row.result.total_play"
+          },
+          "@@FIELD:standard:run@@": {
+            "ref": "$.row.result.run_id"
+          },
+          "@@FIELD:standard:sync_time@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:standard:source@@": {
+            "ref": "$.row.result.source"
+          },
+          "@@FIELD:standard:raw_json@@": {
+            "ref": "$.row.result.raw_json"
+          },
+          "@@FIELD:standard:metric_attribution_clue_confirm@@": {
+            "ref": "$.row.result.metric_attribution_clue_confirm"
+          },
+          "@@FIELD:standard:metric_attribution_clue_confirm_cost@@": {
+            "ref": "$.row.result.metric_attribution_clue_confirm_cost"
+          },
+          "@@FIELD:standard:metric_attribution_clue_high_intention@@": {
+            "ref": "$.row.result.metric_attribution_clue_high_intention"
+          },
+          "@@FIELD:standard:metric_attribution_clue_high_intention_cost@@": {
+            "ref": "$.row.result.metric_attribution_clue_high_intention_cost"
+          },
+          "@@FIELD:standard:metric_attribution_clue_message_cnt@@": {
+            "ref": "$.row.result.metric_attribution_clue_message_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_clue_pay_order_cnt@@": {
+            "ref": "$.row.result.metric_attribution_clue_pay_order_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_conversion_class_cost@@": {
+            "ref": "$.row.result.metric_attribution_conversion_class_cost"
+          },
+          "@@FIELD:standard:metric_attribution_conversion_class_count@@": {
+            "ref": "$.row.result.metric_attribution_conversion_class_count"
+          },
+          "@@FIELD:standard:metric_attribution_conversion_rate@@": {
+            "ref": "$.row.result.metric_attribution_conversion_rate"
+          },
+          "@@FIELD:standard:metric_attribution_convert_cnt@@": {
+            "ref": "$.row.result.metric_attribution_convert_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_convert_cost@@": {
+            "ref": "$.row.result.metric_attribution_convert_cost"
+          },
+          "@@FIELD:standard:metric_attribution_form_cnt@@": {
+            "ref": "$.row.result.metric_attribution_form_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_intention_form_cnt@@": {
+            "ref": "$.row.result.metric_attribution_intention_form_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_intention_message_clue_cnt@@": {
+            "ref": "$.row.result.metric_attribution_intention_message_clue_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_intention_message_clue_cost@@": {
+            "ref": "$.row.result.metric_attribution_intention_message_clue_cost"
+          },
+          "@@FIELD:standard:metric_attribution_intention_phone_cnt@@": {
+            "ref": "$.row.result.metric_attribution_intention_phone_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_message_action_cnt@@": {
+            "ref": "$.row.result.metric_attribution_message_action_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_phone_confirm_cnt@@": {
+            "ref": "$.row.result.metric_attribution_phone_confirm_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_phone_connect_cnt@@": {
+            "ref": "$.row.result.metric_attribution_phone_connect_cnt"
+          },
+          "@@FIELD:standard:metric_clue_message_count@@": {
+            "ref": "$.row.result.metric_clue_message_count"
+          },
+          "@@FIELD:standard:metric_clue_pay_order_cnt@@": {
+            "ref": "$.row.result.metric_clue_pay_order_cnt"
+          },
+          "@@FIELD:standard:metric_conversion_cost@@": {
+            "ref": "$.row.result.metric_conversion_cost"
+          },
+          "@@FIELD:standard:metric_conversion_rate@@": {
+            "ref": "$.row.result.metric_conversion_rate"
+          },
+          "@@FIELD:standard:metric_convert_cnt@@": {
+            "ref": "$.row.result.metric_convert_cnt"
+          },
+          "@@FIELD:standard:metric_cost_per_video_oto_pay_order_7d@@": {
+            "ref": "$.row.result.metric_cost_per_video_oto_pay_order_7d"
+          },
+          "@@FIELD:standard:metric_cpc_platform@@": {
+            "ref": "$.row.result.metric_cpc_platform"
+          },
+          "@@FIELD:standard:metric_cpm_platform@@": {
+            "ref": "$.row.result.metric_cpm_platform"
+          },
+          "@@FIELD:standard:metric_ctr@@": {
+            "ref": "$.row.result.metric_ctr"
+          },
+          "@@FIELD:standard:metric_dy_collect@@": {
+            "ref": "$.row.result.metric_dy_collect"
+          },
+          "@@FIELD:standard:metric_dy_comment@@": {
+            "ref": "$.row.result.metric_dy_comment"
+          },
+          "@@FIELD:standard:metric_dy_follow@@": {
+            "ref": "$.row.result.metric_dy_follow"
+          },
+          "@@FIELD:standard:metric_dy_home_visited@@": {
+            "ref": "$.row.result.metric_dy_home_visited"
+          },
+          "@@FIELD:standard:metric_dy_like@@": {
+            "ref": "$.row.result.metric_dy_like"
+          },
+          "@@FIELD:standard:metric_dy_like_rate@@": {
+            "ref": "$.row.result.metric_dy_like_rate"
+          },
+          "@@FIELD:standard:metric_dy_share@@": {
+            "ref": "$.row.result.metric_dy_share"
+          },
+          "@@FIELD:standard:metric_form_cnt@@": {
+            "ref": "$.row.result.metric_form_cnt"
+          },
+          "@@FIELD:standard:metric_intention_form_cnt@@": {
+            "ref": "$.row.result.metric_intention_form_cnt"
+          },
+          "@@FIELD:standard:metric_intention_message_clue_cnt@@": {
+            "ref": "$.row.result.metric_intention_message_clue_cnt"
+          },
+          "@@FIELD:standard:metric_intention_phone_cnt@@": {
+            "ref": "$.row.result.metric_intention_phone_cnt"
+          },
+          "@@FIELD:standard:metric_live_groupon_product_click_count@@": {
+            "ref": "$.row.result.metric_live_groupon_product_click_count"
+          },
+          "@@FIELD:standard:metric_live_oto_pay_order_count@@": {
+            "ref": "$.row.result.metric_live_oto_pay_order_count"
+          },
+          "@@FIELD:standard:metric_live_oto_pay_order_roi@@": {
+            "ref": "$.row.result.metric_live_oto_pay_order_roi"
+          },
+          "@@FIELD:standard:metric_live_oto_pay_order_stat_amount@@": {
+            "ref": "$.row.result.metric_live_oto_pay_order_stat_amount"
+          },
+          "@@FIELD:standard:metric_live_watch_one_minute_count@@": {
+            "ref": "$.row.result.metric_live_watch_one_minute_count"
+          },
+          "@@FIELD:standard:metric_luban_live_comment_cnt@@": {
+            "ref": "$.row.result.metric_luban_live_comment_cnt"
+          },
+          "@@FIELD:standard:metric_luban_live_enter_cnt@@": {
+            "ref": "$.row.result.metric_luban_live_enter_cnt"
+          },
+          "@@FIELD:standard:metric_luban_live_share_cnt@@": {
+            "ref": "$.row.result.metric_luban_live_share_cnt"
+          },
+          "@@FIELD:standard:metric_message_action_cnt@@": {
+            "ref": "$.row.result.metric_message_action_cnt"
+          },
+          "@@FIELD:standard:metric_phone_confirm_cnt@@": {
+            "ref": "$.row.result.metric_phone_confirm_cnt"
+          },
+          "@@FIELD:standard:metric_phone_connect_cnt@@": {
+            "ref": "$.row.result.metric_phone_connect_cnt"
+          },
+          "@@FIELD:standard:metric_play_25_feed_break@@": {
+            "ref": "$.row.result.metric_play_25_feed_break"
+          },
+          "@@FIELD:standard:metric_play_50_feed_break@@": {
+            "ref": "$.row.result.metric_play_50_feed_break"
+          },
+          "@@FIELD:standard:metric_play_75_feed_break@@": {
+            "ref": "$.row.result.metric_play_75_feed_break"
+          },
+          "@@FIELD:standard:metric_play_duration_3s@@": {
+            "ref": "$.row.result.metric_play_duration_3s"
+          },
+          "@@FIELD:standard:metric_play_duration_5s@@": {
+            "ref": "$.row.result.metric_play_duration_5s"
+          },
+          "@@FIELD:standard:metric_play_duration_5s_show_cnt_rate@@": {
+            "ref": "$.row.result.metric_play_duration_5s_show_cnt_rate"
+          },
+          "@@FIELD:standard:metric_play_over@@": {
+            "ref": "$.row.result.metric_play_over"
+          },
+          "@@FIELD:standard:metric_play_over_rate@@": {
+            "ref": "$.row.result.metric_play_over_rate"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_count@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_count"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_count_7d@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_count_7d"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_roi@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_roi"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_roi_7d@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_roi_7d"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_stat_amount@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_stat_amount"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_stat_amount_7d@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_stat_amount_7d"
+          },
+          "@@FIELD:standard:meta_project_modify_time@@": {
+            "ref": "$.row.result.meta_project_modify_time"
+          },
+          "@@FIELD:standard:meta_ad_type@@": {
+            "ref": "$.row.result.meta_ad_type"
+          },
+          "@@FIELD:standard:meta_bid_type@@": {
+            "ref": "$.row.result.meta_bid_type"
+          },
+          "@@FIELD:standard:meta_delivery_goal@@": {
+            "ref": "$.row.result.meta_delivery_goal"
+          },
+          "@@FIELD:standard:meta_project_budget_mode@@": {
+            "ref": "$.row.result.meta_project_budget_mode"
+          },
+          "@@FIELD:standard:meta_external_action@@": {
+            "ref": "$.row.result.meta_external_action"
+          },
+          "@@FIELD:standard:meta_opt_status@@": {
+            "ref": "$.row.result.meta_opt_status"
+          },
+          "@@FIELD:standard:meta_poi_scope@@": {
+            "ref": "$.row.result.meta_poi_scope"
+          },
+          "@@FIELD:standard:meta_product_id@@": {
+            "ref": "$.row.result.meta_product_id"
+          },
+          "@@FIELD:standard:meta_product_name@@": {
+            "ref": "$.row.result.meta_product_name"
+          },
+          "@@FIELD:standard:meta_product_image_url@@": {
+            "ref": "$.row.result.meta_product_image_url"
+          }
+        }
+      }
+    },
+    "standard_create": {
+      "type": "CreateRecord",
+      "data": {
+        "sheetId": "@@TABLE:standard@@",
+        "values": {
+          "@@FIELD:standard:data_key@@": {
+            "ref": "$.row.result.data_key"
+          },
+          "@@FIELD:standard:stat_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:runs:stat_date@@"
+            }
+          },
+          "@@FIELD:standard:local_account_id@@": {
+            "ref": "$.row.result.local_account_id"
+          },
+          "@@FIELD:standard:account_name@@": {
+            "ref": "$.row.result.account_name"
+          },
+          "@@FIELD:standard:project_id@@": {
+            "ref": "$.row.result.project_id"
+          },
+          "@@FIELD:standard:project_name@@": {
+            "ref": "$.row.result.project_name"
+          },
+          "@@FIELD:standard:subtype@@": {
+            "option": {
+              "ref": "$.row.result.promotion_type"
+            }
+          },
+          "@@FIELD:standard:raw_marketing@@": {
+            "ref": "$.row.result.marketing_goal_raw"
+          },
+          "@@FIELD:standard:raw_delivery_scene@@": {
+            "ref": "$.row.result.local_delivery_scene_raw"
+          },
+          "@@FIELD:standard:status@@": {
+            "ref": "$.row.result.project_status"
+          },
+          "@@FIELD:standard:create@@": {
+            "ref": "$.row.result.project_create_time"
+          },
+          "@@FIELD:standard:start@@": {
+            "ref": "$.row.result.delivery_start_date"
+          },
+          "@@FIELD:standard:end@@": {
+            "ref": "$.row.result.delivery_end_date"
+          },
+          "@@FIELD:standard:poi_id@@": {
+            "ref": "$.row.result.poi_id"
+          },
+          "@@FIELD:standard:poi_name@@": {
+            "ref": "$.row.result.poi_name"
+          },
+          "@@FIELD:standard:budget@@": {
+            "ref": "$.row.result.budget"
+          },
+          "@@FIELD:standard:bid@@": {
+            "ref": "$.row.result.bid"
+          },
+          "@@FIELD:standard:cost@@": {
+            "ref": "$.row.result.cost"
+          },
+          "@@FIELD:standard:show@@": {
+            "ref": "$.row.result.show_count"
+          },
+          "@@FIELD:standard:click@@": {
+            "ref": "$.row.result.click_count"
+          },
+          "@@FIELD:standard:orders@@": {
+            "ref": "$.row.result.order_count"
+          },
+          "@@FIELD:standard:amount@@": {
+            "ref": "$.row.result.order_amount"
+          },
+          "@@FIELD:standard:roi@@": {
+            "ref": "$.row.result.pay_roi"
+          },
+          "@@FIELD:standard:poi_recommend@@": {
+            "ref": "$.row.result.poi_recommend_count"
+          },
+          "@@FIELD:standard:total_play@@": {
+            "ref": "$.row.result.total_play"
+          },
+          "@@FIELD:standard:run@@": {
+            "ref": "$.row.result.run_id"
+          },
+          "@@FIELD:standard:sync_time@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:standard:source@@": {
+            "ref": "$.row.result.source"
+          },
+          "@@FIELD:standard:raw_json@@": {
+            "ref": "$.row.result.raw_json"
+          },
+          "@@FIELD:standard:metric_attribution_clue_confirm@@": {
+            "ref": "$.row.result.metric_attribution_clue_confirm"
+          },
+          "@@FIELD:standard:metric_attribution_clue_confirm_cost@@": {
+            "ref": "$.row.result.metric_attribution_clue_confirm_cost"
+          },
+          "@@FIELD:standard:metric_attribution_clue_high_intention@@": {
+            "ref": "$.row.result.metric_attribution_clue_high_intention"
+          },
+          "@@FIELD:standard:metric_attribution_clue_high_intention_cost@@": {
+            "ref": "$.row.result.metric_attribution_clue_high_intention_cost"
+          },
+          "@@FIELD:standard:metric_attribution_clue_message_cnt@@": {
+            "ref": "$.row.result.metric_attribution_clue_message_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_clue_pay_order_cnt@@": {
+            "ref": "$.row.result.metric_attribution_clue_pay_order_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_conversion_class_cost@@": {
+            "ref": "$.row.result.metric_attribution_conversion_class_cost"
+          },
+          "@@FIELD:standard:metric_attribution_conversion_class_count@@": {
+            "ref": "$.row.result.metric_attribution_conversion_class_count"
+          },
+          "@@FIELD:standard:metric_attribution_conversion_rate@@": {
+            "ref": "$.row.result.metric_attribution_conversion_rate"
+          },
+          "@@FIELD:standard:metric_attribution_convert_cnt@@": {
+            "ref": "$.row.result.metric_attribution_convert_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_convert_cost@@": {
+            "ref": "$.row.result.metric_attribution_convert_cost"
+          },
+          "@@FIELD:standard:metric_attribution_form_cnt@@": {
+            "ref": "$.row.result.metric_attribution_form_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_intention_form_cnt@@": {
+            "ref": "$.row.result.metric_attribution_intention_form_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_intention_message_clue_cnt@@": {
+            "ref": "$.row.result.metric_attribution_intention_message_clue_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_intention_message_clue_cost@@": {
+            "ref": "$.row.result.metric_attribution_intention_message_clue_cost"
+          },
+          "@@FIELD:standard:metric_attribution_intention_phone_cnt@@": {
+            "ref": "$.row.result.metric_attribution_intention_phone_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_message_action_cnt@@": {
+            "ref": "$.row.result.metric_attribution_message_action_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_phone_confirm_cnt@@": {
+            "ref": "$.row.result.metric_attribution_phone_confirm_cnt"
+          },
+          "@@FIELD:standard:metric_attribution_phone_connect_cnt@@": {
+            "ref": "$.row.result.metric_attribution_phone_connect_cnt"
+          },
+          "@@FIELD:standard:metric_clue_message_count@@": {
+            "ref": "$.row.result.metric_clue_message_count"
+          },
+          "@@FIELD:standard:metric_clue_pay_order_cnt@@": {
+            "ref": "$.row.result.metric_clue_pay_order_cnt"
+          },
+          "@@FIELD:standard:metric_conversion_cost@@": {
+            "ref": "$.row.result.metric_conversion_cost"
+          },
+          "@@FIELD:standard:metric_conversion_rate@@": {
+            "ref": "$.row.result.metric_conversion_rate"
+          },
+          "@@FIELD:standard:metric_convert_cnt@@": {
+            "ref": "$.row.result.metric_convert_cnt"
+          },
+          "@@FIELD:standard:metric_cost_per_video_oto_pay_order_7d@@": {
+            "ref": "$.row.result.metric_cost_per_video_oto_pay_order_7d"
+          },
+          "@@FIELD:standard:metric_cpc_platform@@": {
+            "ref": "$.row.result.metric_cpc_platform"
+          },
+          "@@FIELD:standard:metric_cpm_platform@@": {
+            "ref": "$.row.result.metric_cpm_platform"
+          },
+          "@@FIELD:standard:metric_ctr@@": {
+            "ref": "$.row.result.metric_ctr"
+          },
+          "@@FIELD:standard:metric_dy_collect@@": {
+            "ref": "$.row.result.metric_dy_collect"
+          },
+          "@@FIELD:standard:metric_dy_comment@@": {
+            "ref": "$.row.result.metric_dy_comment"
+          },
+          "@@FIELD:standard:metric_dy_follow@@": {
+            "ref": "$.row.result.metric_dy_follow"
+          },
+          "@@FIELD:standard:metric_dy_home_visited@@": {
+            "ref": "$.row.result.metric_dy_home_visited"
+          },
+          "@@FIELD:standard:metric_dy_like@@": {
+            "ref": "$.row.result.metric_dy_like"
+          },
+          "@@FIELD:standard:metric_dy_like_rate@@": {
+            "ref": "$.row.result.metric_dy_like_rate"
+          },
+          "@@FIELD:standard:metric_dy_share@@": {
+            "ref": "$.row.result.metric_dy_share"
+          },
+          "@@FIELD:standard:metric_form_cnt@@": {
+            "ref": "$.row.result.metric_form_cnt"
+          },
+          "@@FIELD:standard:metric_intention_form_cnt@@": {
+            "ref": "$.row.result.metric_intention_form_cnt"
+          },
+          "@@FIELD:standard:metric_intention_message_clue_cnt@@": {
+            "ref": "$.row.result.metric_intention_message_clue_cnt"
+          },
+          "@@FIELD:standard:metric_intention_phone_cnt@@": {
+            "ref": "$.row.result.metric_intention_phone_cnt"
+          },
+          "@@FIELD:standard:metric_live_groupon_product_click_count@@": {
+            "ref": "$.row.result.metric_live_groupon_product_click_count"
+          },
+          "@@FIELD:standard:metric_live_oto_pay_order_count@@": {
+            "ref": "$.row.result.metric_live_oto_pay_order_count"
+          },
+          "@@FIELD:standard:metric_live_oto_pay_order_roi@@": {
+            "ref": "$.row.result.metric_live_oto_pay_order_roi"
+          },
+          "@@FIELD:standard:metric_live_oto_pay_order_stat_amount@@": {
+            "ref": "$.row.result.metric_live_oto_pay_order_stat_amount"
+          },
+          "@@FIELD:standard:metric_live_watch_one_minute_count@@": {
+            "ref": "$.row.result.metric_live_watch_one_minute_count"
+          },
+          "@@FIELD:standard:metric_luban_live_comment_cnt@@": {
+            "ref": "$.row.result.metric_luban_live_comment_cnt"
+          },
+          "@@FIELD:standard:metric_luban_live_enter_cnt@@": {
+            "ref": "$.row.result.metric_luban_live_enter_cnt"
+          },
+          "@@FIELD:standard:metric_luban_live_share_cnt@@": {
+            "ref": "$.row.result.metric_luban_live_share_cnt"
+          },
+          "@@FIELD:standard:metric_message_action_cnt@@": {
+            "ref": "$.row.result.metric_message_action_cnt"
+          },
+          "@@FIELD:standard:metric_phone_confirm_cnt@@": {
+            "ref": "$.row.result.metric_phone_confirm_cnt"
+          },
+          "@@FIELD:standard:metric_phone_connect_cnt@@": {
+            "ref": "$.row.result.metric_phone_connect_cnt"
+          },
+          "@@FIELD:standard:metric_play_25_feed_break@@": {
+            "ref": "$.row.result.metric_play_25_feed_break"
+          },
+          "@@FIELD:standard:metric_play_50_feed_break@@": {
+            "ref": "$.row.result.metric_play_50_feed_break"
+          },
+          "@@FIELD:standard:metric_play_75_feed_break@@": {
+            "ref": "$.row.result.metric_play_75_feed_break"
+          },
+          "@@FIELD:standard:metric_play_duration_3s@@": {
+            "ref": "$.row.result.metric_play_duration_3s"
+          },
+          "@@FIELD:standard:metric_play_duration_5s@@": {
+            "ref": "$.row.result.metric_play_duration_5s"
+          },
+          "@@FIELD:standard:metric_play_duration_5s_show_cnt_rate@@": {
+            "ref": "$.row.result.metric_play_duration_5s_show_cnt_rate"
+          },
+          "@@FIELD:standard:metric_play_over@@": {
+            "ref": "$.row.result.metric_play_over"
+          },
+          "@@FIELD:standard:metric_play_over_rate@@": {
+            "ref": "$.row.result.metric_play_over_rate"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_count@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_count"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_count_7d@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_count_7d"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_roi@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_roi"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_roi_7d@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_roi_7d"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_stat_amount@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_stat_amount"
+          },
+          "@@FIELD:standard:metric_video_oto_pay_order_stat_amount_7d@@": {
+            "ref": "$.row.result.metric_video_oto_pay_order_stat_amount_7d"
+          },
+          "@@FIELD:standard:meta_project_modify_time@@": {
+            "ref": "$.row.result.meta_project_modify_time"
+          },
+          "@@FIELD:standard:meta_ad_type@@": {
+            "ref": "$.row.result.meta_ad_type"
+          },
+          "@@FIELD:standard:meta_bid_type@@": {
+            "ref": "$.row.result.meta_bid_type"
+          },
+          "@@FIELD:standard:meta_delivery_goal@@": {
+            "ref": "$.row.result.meta_delivery_goal"
+          },
+          "@@FIELD:standard:meta_project_budget_mode@@": {
+            "ref": "$.row.result.meta_project_budget_mode"
+          },
+          "@@FIELD:standard:meta_external_action@@": {
+            "ref": "$.row.result.meta_external_action"
+          },
+          "@@FIELD:standard:meta_opt_status@@": {
+            "ref": "$.row.result.meta_opt_status"
+          },
+          "@@FIELD:standard:meta_poi_scope@@": {
+            "ref": "$.row.result.meta_poi_scope"
+          },
+          "@@FIELD:standard:meta_product_id@@": {
+            "ref": "$.row.result.meta_product_id"
+          },
+          "@@FIELD:standard:meta_product_name@@": {
+            "ref": "$.row.result.meta_product_name"
+          },
+          "@@FIELD:standard:meta_product_image_url@@": {
+            "ref": "$.row.result.meta_product_image_url"
+          }
+        }
+      }
+    },
+    "row": {
+      "type": "Python",
+      "next": "standard_find",
+      "data": {
+        "code": "def main(params: dict):\n    import json, base64\n    return json.loads(base64.b64decode(params['item']))\n",
+        "params": [
+          {
+            "name": "item",
+            "type": "string",
+            "value": {
+              "ref": "$.standard_rows.item"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "data_key": "",
+            "stat_date": "",
+            "local_account_id": "",
+            "account_name": "",
+            "project_id": "",
+            "project_name": "",
+            "promotion_type": "",
+            "marketing_goal_raw": "",
+            "local_delivery_scene_raw": "",
+            "project_status": "",
+            "project_create_time": "",
+            "delivery_start_date": "",
+            "delivery_end_date": "",
+            "poi_id": "",
+            "poi_name": "",
+            "budget": 0,
+            "bid": 0,
+            "cost": 0,
+            "show_count": 0,
+            "click_count": 0,
+            "order_count": 0,
+            "order_amount": 0,
+            "pay_roi": 0,
+            "poi_recommend_count": 0,
+            "total_play": 0,
+            "run_id": "",
+            "sync_time": "",
+            "source": "",
+            "raw_json": "",
+            "metric_attribution_clue_confirm": 0,
+            "metric_attribution_clue_confirm_cost": 0,
+            "metric_attribution_clue_high_intention": 0,
+            "metric_attribution_clue_high_intention_cost": 0,
+            "metric_attribution_clue_message_cnt": 0,
+            "metric_attribution_clue_pay_order_cnt": 0,
+            "metric_attribution_conversion_class_cost": 0,
+            "metric_attribution_conversion_class_count": 0,
+            "metric_attribution_conversion_rate": 0,
+            "metric_attribution_convert_cnt": 0,
+            "metric_attribution_convert_cost": 0,
+            "metric_attribution_form_cnt": 0,
+            "metric_attribution_intention_form_cnt": 0,
+            "metric_attribution_intention_message_clue_cnt": 0,
+            "metric_attribution_intention_message_clue_cost": 0,
+            "metric_attribution_intention_phone_cnt": 0,
+            "metric_attribution_message_action_cnt": 0,
+            "metric_attribution_phone_confirm_cnt": 0,
+            "metric_attribution_phone_connect_cnt": 0,
+            "metric_clue_message_count": 0,
+            "metric_clue_pay_order_cnt": 0,
+            "metric_conversion_cost": 0,
+            "metric_conversion_rate": 0,
+            "metric_convert_cnt": 0,
+            "metric_cost_per_video_oto_pay_order_7d": 0,
+            "metric_cpc_platform": 0,
+            "metric_cpm_platform": 0,
+            "metric_ctr": 0,
+            "metric_dy_collect": 0,
+            "metric_dy_comment": 0,
+            "metric_dy_follow": 0,
+            "metric_dy_home_visited": 0,
+            "metric_dy_like": 0,
+            "metric_dy_like_rate": 0,
+            "metric_dy_share": 0,
+            "metric_form_cnt": 0,
+            "metric_intention_form_cnt": 0,
+            "metric_intention_message_clue_cnt": 0,
+            "metric_intention_phone_cnt": 0,
+            "metric_live_groupon_product_click_count": 0,
+            "metric_live_oto_pay_order_count": 0,
+            "metric_live_oto_pay_order_roi": 0,
+            "metric_live_oto_pay_order_stat_amount": 0,
+            "metric_live_watch_one_minute_count": 0,
+            "metric_luban_live_comment_cnt": 0,
+            "metric_luban_live_enter_cnt": 0,
+            "metric_luban_live_share_cnt": 0,
+            "metric_message_action_cnt": 0,
+            "metric_phone_confirm_cnt": 0,
+            "metric_phone_connect_cnt": 0,
+            "metric_play_25_feed_break": 0,
+            "metric_play_50_feed_break": 0,
+            "metric_play_75_feed_break": 0,
+            "metric_play_duration_3s": 0,
+            "metric_play_duration_5s": 0,
+            "metric_play_duration_5s_show_cnt_rate": 0,
+            "metric_play_over": 0,
+            "metric_play_over_rate": 0,
+            "metric_video_oto_pay_order_count": 0,
+            "metric_video_oto_pay_order_count_7d": 0,
+            "metric_video_oto_pay_order_roi": 0,
+            "metric_video_oto_pay_order_roi_7d": 0,
+            "metric_video_oto_pay_order_stat_amount": 0,
+            "metric_video_oto_pay_order_stat_amount_7d": 0,
+            "meta_project_modify_time": "",
+            "meta_ad_type": "",
+            "meta_bid_type": "",
+            "meta_delivery_goal": "",
+            "meta_project_budget_mode": "",
+            "meta_external_action": "",
+            "meta_opt_status": 0,
+            "meta_poi_scope": "",
+            "meta_product_id": "",
+            "meta_product_name": "",
+            "meta_product_image_url": ""
+          }
+        }
+      }
+    },
+    "result": {
+      "type": "Python",
+      "next": "done",
+      "data": {
+        "code": "def main(params: dict):\n    code = params.get('code') or ''\n    return {'status': '失败' if code == 'API_FAILED' else '部分成功' if code else '成功'}\n",
+        "params": [
+          {
+            "name": "code",
+            "type": "string",
+            "value": {
+              "ref": "$.start.@@FIELD:runs:error_code@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "status": "成功"
+          }
+        }
+      }
+    },
+    "done": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "target": {
+          "type": "previous",
+          "step": "start",
+          "rowId": {
+            "ref": "$.start.rowId"
+          }
+        },
+        "values": {
+          "@@FIELD:runs:status@@": {
+            "option": {
+              "ref": "$.result.result.status"
+            }
+          }
+        }
+      }
+    }
+  }
+}
