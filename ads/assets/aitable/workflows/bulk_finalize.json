@@ -1,0 +1,221 @@
+{
+  "version": "workflow-dsl/v1",
+  "name": "08 全账号汇总：实际写入完成后回填",
+  "trigger": "start",
+  "steps": {
+    "start": {
+      "type": "WhenRecordUpdated",
+      "next": "find_bulk",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "updatedFields": [
+          "@@FIELD:runs:status@@"
+        ],
+        "where": {
+          "and": [
+            {
+              "left": "@@FIELD:runs:queue_kind@@",
+              "op": "EQ",
+              "right": "CONTROL"
+            },
+            {
+              "left": "@@FIELD:runs:bulk_id@@",
+              "op": "EXIST"
+            }
+          ]
+        }
+      }
+    },
+    "find_bulk": {
+      "type": "FindRecords",
+      "next": "find_controls",
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "where": {
+          "left": "@@FIELD:bulk:batch_id@@",
+          "op": "EQ",
+          "right": {
+            "ref": "$.start.@@FIELD:runs:bulk_id@@"
+          }
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:bulk:total@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "find_controls": {
+      "type": "FindRecords",
+      "next": "bulk_summary",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "where": {
+          "and": [
+            {
+              "left": "@@FIELD:runs:bulk_id@@",
+              "op": "EQ",
+              "right": {
+                "ref": "$.start.@@FIELD:runs:bulk_id@@"
+              }
+            },
+            {
+              "left": "@@FIELD:runs:queue_kind@@",
+              "op": "EQ",
+              "right": "CONTROL"
+            }
+          ]
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:runs:status@@",
+          "@@FIELD:runs:standard@@",
+          "@@FIELD:runs:roi2@@",
+          "@@FIELD:runs:account_name@@",
+          "@@FIELD:runs:error_message@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "bulk_summary": {
+      "type": "Python",
+      "next": "bulk_result",
+      "data": {
+        "code": "LOG_FIELDS = {'run_id': '@@FIELD:runs:run_id@@', 'account_record_id': '@@FIELD:runs:account_record_id@@', 'local_account_id': '@@FIELD:runs:local_account_id@@', 'account_name': '@@FIELD:runs:account_name@@', 'start_date': '@@FIELD:runs:start_date@@', 'end_date': '@@FIELD:runs:end_date@@', 'scope': '@@FIELD:runs:scope@@', 'started_at': '@@FIELD:runs:started_at@@', 'finished_at': '@@FIELD:runs:finished_at@@', 'status': '@@FIELD:runs:status@@', 'pages': '@@FIELD:runs:pages@@', 'fetched': '@@FIELD:runs:fetched@@', 'created': '@@FIELD:runs:created@@', 'updated': '@@FIELD:runs:updated@@', 'standard': '@@FIELD:runs:standard@@', 'roi2': '@@FIELD:runs:roi2@@', 'failed_stage': '@@FIELD:runs:failed_stage@@', 'error_code': '@@FIELD:runs:error_code@@', 'error_message': '@@FIELD:runs:error_message@@', 'request_id': '@@FIELD:runs:request_id@@', 'idempotency': '@@FIELD:runs:idempotency@@', 'notes': '@@FIELD:runs:notes@@', 'queue_kind': '@@FIELD:runs:queue_kind@@', 'queue_payload': '@@FIELD:runs:queue_payload@@', 'expected_days': '@@FIELD:runs:expected_days@@', 'stat_date': '@@FIELD:runs:stat_date@@', 'bulk_id': '@@FIELD:runs:bulk_id@@'}\n\ndef main(params: dict):\n    import json\n\n    def scalar(value):\n        if isinstance(value, dict):\n            return value.get('number', value.get('name', value.get('text', '')))\n        return value\n    records = json.loads(params.get('records') or '[]')\n    expected = int(float(params.get('expected') or 0))\n    completed = failed = 0\n    standard = roi2 = 0\n    errors = []\n    for row in records:\n        status = scalar(row.get(LOG_FIELDS['status']))\n        completed += status in ('成功', '失败', '部分成功')\n        failed += status in ('失败', '部分成功')\n        standard += float(scalar(row.get(LOG_FIELDS['standard'])) or 0)\n        roi2 += float(scalar(row.get(LOG_FIELDS['roi2'])) or 0)\n        if status in ('失败', '部分成功'):\n            errors.append(str(scalar(row.get(LOG_FIELDS['account_name'])) or '未知账户') + '：' + str(scalar(row.get(LOG_FIELDS['error_message'])) or '请查看同步运行日志'))\n    done = expected > 0 and completed == expected and (len(records) == expected)\n    status = ('成功' if not failed else '失败' if failed == expected else '部分成功') if done else '运行中'\n    return {'status': status, 'completed': completed, 'failed': failed, 'standard': standard, 'roi2': roi2, 'done': 'yes' if done else 'no', 'error': '；'.join(errors)[:1800], 'progress': '已完成 ' + str(completed) + '/' + str(expected) + ' 个账户，异常 ' + str(failed) + ' 个'}",
+        "params": [
+          {
+            "name": "records",
+            "type": "string",
+            "value": {
+              "ref": "$.find_controls.records"
+            }
+          },
+          {
+            "name": "expected",
+            "type": "number",
+            "value": {
+              "ref": "$.find_bulk.records[*].@@FIELD:bulk:total@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "status": "运行中",
+            "completed": 0,
+            "failed": 0,
+            "standard": 0,
+            "roi2": 0,
+            "done": "no",
+            "error": "",
+            "progress": ""
+          }
+        }
+      }
+    },
+    "bulk_result": {
+      "type": "UpdateRecord",
+      "next": "bulk_done",
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:bulk:batch_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.start.@@FIELD:runs:bulk_id@@"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:bulk:status@@": {
+            "option": {
+              "ref": "$.bulk_summary.result.status"
+            }
+          },
+          "@@FIELD:bulk:completed@@": {
+            "ref": "$.bulk_summary.result.completed"
+          },
+          "@@FIELD:bulk:failed@@": {
+            "ref": "$.bulk_summary.result.failed"
+          },
+          "@@FIELD:bulk:standard@@": {
+            "ref": "$.bulk_summary.result.standard"
+          },
+          "@@FIELD:bulk:roi2@@": {
+            "ref": "$.bulk_summary.result.roi2"
+          },
+          "@@FIELD:bulk:error@@": {
+            "ref": "$.bulk_summary.result.error"
+          },
+          "@@FIELD:bulk:current@@": {
+            "ref": "$.bulk_summary.result.progress"
+          }
+        }
+      }
+    },
+    "bulk_done": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "finish_time"
+        },
+        {
+          "id": "default",
+          "to": "await_more"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.bulk_summary.result.done"
+            },
+            "op": "EQ",
+            "right": "yes"
+          }
+        }
+      }
+    },
+    "finish_time": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:bulk:batch_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.start.@@FIELD:runs:bulk_id@@"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:bulk:finished_at@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          }
+        }
+      }
+    },
+    "await_more": {
+      "type": "Python",
+      "next": null,
+      "data": {
+        "code": "def main(params: dict):\n    return {'state': 'waiting for all accounts and writers'}\n",
+        "params": [],
+        "output": {
+          "type": "json",
+          "sample": {
+            "state": ""
+          }
+        }
+      }
+    }
+  }
+}
