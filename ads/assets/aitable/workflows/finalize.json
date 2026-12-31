@@ -1,0 +1,343 @@
+{
+  "version": "workflow-dsl/v1",
+  "name": "05 自动汇总：回填账户查询状态",
+  "trigger": "start",
+  "steps": {
+    "start": {
+      "type": "WhenRecordUpdated",
+      "next": "stamp_finished",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "updatedFields": [
+          "@@FIELD:runs:status@@"
+        ],
+        "where": {
+          "and": [
+            {
+              "left": "@@FIELD:runs:idempotency@@",
+              "op": "EXIST"
+            },
+            {
+              "or": [
+                {
+                  "left": "@@FIELD:runs:queue_kind@@",
+                  "op": "NE",
+                  "right": "CONTROL"
+                },
+                {
+                  "left": "@@FIELD:runs:status@@",
+                  "op": "EQ",
+                  "right": {
+                    "option": "待写入"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "stamp_finished": {
+      "type": "UpdateRecord",
+      "next": "find",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "and": [
+              {
+                "left": "@@FIELD:runs:run_id@@",
+                "op": "EQ",
+                "right": {
+                  "ref": "$.start.@@FIELD:runs:run_id@@"
+                }
+              },
+              {
+                "left": "@@FIELD:runs:queue_kind@@",
+                "op": "NE",
+                "right": "CONTROL"
+              }
+            ]
+          }
+        },
+        "values": {
+          "@@FIELD:runs:finished_at@@": {
+            "date": {
+              "ref": "$.start.rowUpdateTime"
+            }
+          }
+        }
+      }
+    },
+    "find": {
+      "type": "FindRecords",
+      "next": "summary",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "where": {
+          "left": "@@FIELD:runs:idempotency@@",
+          "op": "EQ",
+          "right": {
+            "ref": "$.start.@@FIELD:runs:idempotency@@"
+          }
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:runs:status@@",
+          "@@FIELD:runs:standard@@",
+          "@@FIELD:runs:roi2@@",
+          "@@FIELD:runs:notes@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "summary": {
+      "type": "Python",
+      "next": "done",
+      "data": {
+        "code": "def main(params: dict):\n    import json\n    import re\n    # FindRecords selects only status, group label and the two write-count fields.\n    # Passing records[*].field to a scalar Python parameter returns only the first value.\n    records = json.loads(params.get(\"records\") or \"[]\")\n    work_statuses, groups = [], set()\n    control_ready = False\n    totals = {\"standard\": 0, \"roi2\": 0}\n    for row in records:\n        texts = [v for v in row.values() if isinstance(v, str)]\n        statuses = [v for v in texts if v in (\"成功\", \"部分成功\", \"失败\", \"运行中\", \"待写入\")]\n        group = next((v.split(\"|\")[0] for v in texts if re.fullmatch(r\"\\d{4}-\\d{2}-\\d{2}:(?:standard|roi2|dashboard)(?:\\|\\d{2})?\", v)), \"\")\n        if not group:\n            control_ready |= \"查询任务已全部提交\" in texts or any(v in (\"待写入\", \"成功\", \"部分成功\", \"失败\") for v in statuses)\n        if group:\n            groups.add(group)\n            work_statuses.extend(v for v in texts if v in (\"成功\", \"部分成功\", \"失败\", \"运行中\"))\n            kind = group.split(\":\")[1]\n            if kind in totals:\n                totals[kind] += sum(float(v.get(\"number\") or 0) for v in row.values() if isinstance(v, dict))\n    expected = int(float(params[\"expected\"] or \"0\")) * 3\n    complete = expected > 0 and control_ready and len(groups) == expected and bool(work_statuses) and all(x == \"成功\" for x in work_statuses)\n    pending = bool(records) and (not control_ready or \"运行中\" in work_statuses)\n    status = \"运行中\" if pending else \"成功\" if complete else \"部分成功\" if any(x in (\"成功\", \"部分成功\") for x in work_statuses) else \"失败\"\n    return {\"status\": status, \"standard\": totals[\"standard\"], \"roi2\": totals[\"roi2\"],\n            \"error\": \"\" if complete or pending else \"存在接口失败或日期缺失，请查看运行日志；当前数据不完整。\",\n            \"note\": \"钉钉云端查询与写入；日期/类型覆盖 \" + str(len(groups)) + \"/\" + str(expected) + \"。全域为真实账户、门店或抖音号粒度。\"}\n",
+        "params": [
+          {
+            "name": "records",
+            "type": "string",
+            "value": {
+              "ref": "$.find.records"
+            }
+          },
+          {
+            "name": "expected",
+            "type": "string",
+            "value": {
+              "ref": "$.start.@@FIELD:runs:expected_days@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "status": "",
+            "standard": 0,
+            "roi2": 0,
+            "error": "",
+            "note": ""
+          }
+        }
+      }
+    },
+    "done": {
+      "type": "UpdateRecord",
+      "next": "settled",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "and": [
+              {
+                "left": "@@FIELD:accounts:local_account_id@@",
+                "op": "EQ",
+                "right": {
+                  "ref": "$.start.@@FIELD:runs:local_account_id@@"
+                }
+              },
+              {
+                "left": "@@FIELD:accounts:run_id@@",
+                "op": "EQ",
+                "right": {
+                  "ref": "$.start.@@FIELD:runs:idempotency@@"
+                }
+              },
+              {
+                "left": "@@FIELD:accounts:sync_status@@",
+                "op": "NE",
+                "right": {
+                  "option": "成功"
+                }
+              }
+            ]
+          }
+        },
+        "values": {
+          "@@FIELD:accounts:sync_status@@": {
+            "option": {
+              "ref": "$.summary.result.status"
+            }
+          },
+          "@@FIELD:accounts:standard_count@@": {
+            "ref": "$.summary.result.standard"
+          },
+          "@@FIELD:accounts:roi2_count@@": {
+            "ref": "$.summary.result.roi2"
+          },
+          "@@FIELD:accounts:error_summary@@": {
+            "ref": "$.summary.result.error"
+          },
+          "@@FIELD:accounts:notes@@": {
+            "ref": "$.summary.result.note"
+          }
+        }
+      }
+    },
+    "settled": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "awaiting"
+        },
+        {
+          "id": "default",
+          "to": "control_done"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.summary.result.status"
+            },
+            "op": "EQ",
+            "right": "运行中"
+          }
+        }
+      }
+    },
+    "awaiting": {
+      "type": "Python",
+      "next": null,
+      "data": {
+        "code": "def main(params: dict):\n    return {'done': 'awaiting writers'}\n",
+        "params": [],
+        "output": {
+          "type": "json",
+          "sample": {
+            "done": ""
+          }
+        }
+      }
+    },
+    "control_done": {
+      "type": "UpdateRecord",
+      "next": "successful",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "and": [
+              {
+                "left": "@@FIELD:runs:run_id@@",
+                "op": "EQ",
+                "right": {
+                  "ref": "$.start.@@FIELD:runs:idempotency@@"
+                }
+              },
+              {
+                "left": "@@FIELD:runs:status@@",
+                "op": "NE",
+                "right": {
+                  "option": "成功"
+                }
+              }
+            ]
+          }
+        },
+        "values": {
+          "@@FIELD:runs:status@@": {
+            "option": {
+              "ref": "$.summary.result.status"
+            }
+          },
+          "@@FIELD:runs:standard@@": {
+            "ref": "$.summary.result.standard"
+          },
+          "@@FIELD:runs:roi2@@": {
+            "ref": "$.summary.result.roi2"
+          },
+          "@@FIELD:runs:error_message@@": {
+            "ref": "$.summary.result.error"
+          },
+          "@@FIELD:runs:finished_at@@": {
+            "date": {
+              "ref": "$.start.rowUpdateTime"
+            }
+          }
+        }
+      }
+    },
+    "successful": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "last_time"
+        },
+        {
+          "id": "default",
+          "to": "pending"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.summary.result.status"
+            },
+            "op": "EQ",
+            "right": "成功"
+          }
+        }
+      }
+    },
+    "pending": {
+      "type": "Python",
+      "next": null,
+      "data": {
+        "code": "def main(params: dict):\n    return {'done': 'pending'}\n",
+        "params": [],
+        "output": {
+          "type": "json",
+          "sample": {
+            "done": ""
+          }
+        }
+      }
+    },
+    "last_time": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "and": [
+              {
+                "left": "@@FIELD:accounts:local_account_id@@",
+                "op": "EQ",
+                "right": {
+                  "ref": "$.start.@@FIELD:runs:local_account_id@@"
+                }
+              },
+              {
+                "left": "@@FIELD:accounts:run_id@@",
+                "op": "EQ",
+                "right": {
+                  "ref": "$.start.@@FIELD:runs:idempotency@@"
+                }
+              }
+            ]
+          }
+        },
+        "values": {
+          "@@FIELD:accounts:last_success_at@@": {
+            "date": {
+              "ref": "$.start.rowUpdateTime"
+            }
+          }
+        }
+      }
+    }
+  }
+}
