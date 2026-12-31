@@ -178,3 +178,13 @@ douyin-talent-contact 001 --wait-ready 60
 ## License
 
 MIT
+
+
+## 本仓库分支
+
+仓库中文名称为“抖音本地店铺运营自动化”。
+
+- [达人信息获取分支](https://github.com/784697524-ux/douyin-local-store-automation/tree/talent-info)
+- [林客和来客佣金设置分支](https://github.com/784697524-ux/douyin-local-store-automation/tree/linke-laike-commission)
+
+佣金分支的运行手册见 [commission/DAILY_COMMISSION_SYNC.md](https://github.com/784697524-ux/douyin-local-store-automation/blob/linke-laike-commission/commission/DAILY_COMMISSION_SYNC.md)。
