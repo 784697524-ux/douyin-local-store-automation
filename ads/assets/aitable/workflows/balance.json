@@ -1,0 +1,384 @@
+{
+  "version": "workflow-dsl/v1",
+  "name": "06 更新余额：全部本地推账户",
+  "trigger": "start",
+  "steps": {
+    "start": {
+      "type": "WhenButtonClicked",
+      "next": "find_accounts",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "buttonFieldId": "@@FIELD:accounts:balance_button@@",
+        "where": {
+          "left": "@@FIELD:accounts:balance_status@@",
+          "op": "NE",
+          "right": {
+            "option": "查询中"
+          }
+        }
+      }
+    },
+    "find_accounts": {
+      "type": "FindRecords",
+      "next": "mark_running",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "where": {
+          "or": [
+            {
+              "left": "@@FIELD:accounts:local_account_id@@",
+              "op": "EXIST"
+            },
+            {
+              "left": "@@FIELD:accounts:account_name@@",
+              "op": "EXIST"
+            }
+          ]
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:accounts:local_account_id@@",
+          "@@FIELD:accounts:account_name@@",
+          "@@FIELD:accounts:sync_status@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "mark_running": {
+      "type": "UpdateRecord",
+      "next": "find_config",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "all"
+        },
+        "values": {
+          "@@FIELD:accounts:balance_status@@": {
+            "option": "查询中"
+          },
+          "@@FIELD:accounts:balance_error@@": ""
+        }
+      }
+    },
+    "find_config": {
+      "type": "FindRecords",
+      "next": "authorize",
+      "data": {
+        "sheetId": "@@TABLE:config@@",
+        "where": {
+          "left": "@@FIELD:config:app_id@@",
+          "op": "EXIST"
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:config:config_key@@",
+          "@@FIELD:config:app_id@@",
+          "@@FIELD:config:auth_status@@",
+          "@@FIELD:config:checked_at@@",
+          "@@FIELD:config:error@@",
+          "@@FIELD:config:app_secret@@",
+          "@@FIELD:config:access_token@@",
+          "@@FIELD:config:refresh_token@@",
+          "@@FIELD:config:auth_code@@",
+          "@@FIELD:config:token_expiry_ms@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "authorize": {
+      "type": "Python",
+      "next": "auth_ok",
+      "data": {
+        "code": "def authorize(params: dict):\n    import json\n    import time\n    import urllib.request\n    from datetime import datetime\n    result = {'ok': 'no', 'error': '', 'access_token': '', 'refresh_token': '', 'expires_at': 0, 'checked_at': int(time.time() * 1000)}\n    try:\n        if params.get('enabled') != '启用':\n            raise ValueError('开发配置未启用')\n        token = str(params.get('access_token') or '').strip()\n        expiry = params.get('expires_at') or 0\n        if isinstance(expiry, str) and (not expiry.isdigit()):\n            expiry = datetime.fromisoformat(expiry.replace('Z', '+00:00')).timestamp() * 1000\n        if token and float(expiry) > (time.time() + 300) * 1000 and (params.get('force') != 'yes'):\n            result.update(ok='yes', access_token=token, refresh_token=params.get('refresh_token') or '', expires_at=int(float(expiry)))\n            return result\n        app_id = str(params.get('app_id') or '').strip()\n        secret = str(params.get('app_secret') or '').strip()\n        if not app_id.isdigit() or not secret:\n            raise ValueError('请管理员填写应用ID、应用密钥，并提供首次授权码或有效刷新令牌')\n        payload = {'app_id': int(app_id), 'secret': secret}\n        auth_code = str(params.get('auth_code') or '').strip()\n        if auth_code:\n            payload['auth_code'] = auth_code\n            endpoint = 'access_token'\n        elif params.get('refresh_token'):\n            payload['refresh_token'] = params['refresh_token']\n            endpoint = 'refresh_token'\n        else:\n            raise ValueError('请先完成巨量账户授权，填写首次授权码；应用密钥本身不代表账户授权')\n        req = urllib.request.Request('https://api.oceanengine.com/open_api/oauth2/' + endpoint + '/', data=json.dumps(payload).encode(), headers={'Content-Type': 'application/json'}, method='POST')\n        with urllib.request.urlopen(req, timeout=20) as response:\n            body = json.loads(response.read())\n        if body.get('code') != 0:\n            raise ValueError('巨量授权失败，错误码：' + str(body.get('code')) + '；请求ID：' + str(body.get('request_id', '')))\n        data = body.get('data') or {}\n        if not data.get('access_token') or not data.get('expires_in'):\n            raise ValueError('巨量授权响应缺少令牌或有效期')\n        result.update(ok='yes', access_token=data['access_token'], refresh_token=data.get('refresh_token') or params.get('refresh_token') or '', expires_at=int((time.time() + float(data['expires_in'])) * 1000))\n    except ValueError as exc:\n        result['error'] = str(exc)\n    except Exception as exc:\n        result['error'] = '授权请求失败：' + type(exc).__name__\n    return result\nCONFIG_FIELDS = {'config_key': '@@FIELD:config:config_key@@', 'app_id': '@@FIELD:config:app_id@@', 'auth_status': '@@FIELD:config:auth_status@@', 'checked_at': '@@FIELD:config:checked_at@@', 'error': '@@FIELD:config:error@@', 'app_secret': '@@FIELD:config:app_secret@@', 'access_token': '@@FIELD:config:access_token@@', 'refresh_token': '@@FIELD:config:refresh_token@@', 'auth_code': '@@FIELD:config:auth_code@@', 'auth_button': '@@FIELD:config:auth_button@@', 'token_expiry_ms': '@@FIELD:config:token_expiry_ms@@'}\n\ndef main(params: dict):\n    import json\n    rows = json.loads(params.get('records') or '[]')\n    if len(rows) != 1:\n        return {'ok': 'no', 'error': '开发配置必须且只能有一条填写了应用ID的记录', 'access_token': '', 'refresh_token': '', 'expires_at': 0, 'checked_at': 0}\n\n    def scalar(v):\n        return v.get('number', v.get('text', v.get('name', ''))) if isinstance(v, dict) else v\n    p = {key: scalar(rows[0].get(CONFIG_FIELDS[key])) for key in ('app_id', 'app_secret', 'access_token', 'refresh_token', 'auth_code')}\n    p.update(enabled='启用', force='no', expires_at=scalar(rows[0].get(CONFIG_FIELDS['token_expiry_ms'])))\n    return authorize(p)",
+        "params": [
+          {
+            "name": "records",
+            "type": "string",
+            "value": {
+              "ref": "$.find_config.records"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "ok": "yes",
+            "error": "",
+            "access_token": "",
+            "refresh_token": "",
+            "expires_at": 1,
+            "checked_at": 1
+          }
+        }
+      }
+    },
+    "auth_ok": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "save_auth"
+        },
+        {
+          "id": "default",
+          "to": "auth_failed"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.authorize.result.ok"
+            },
+            "op": "EQ",
+            "right": "yes"
+          }
+        }
+      }
+    },
+    "save_auth": {
+      "type": "UpdateRecord",
+      "next": "fetch",
+      "data": {
+        "sheetId": "@@TABLE:config@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:config:app_id@@",
+            "op": "EXIST"
+          }
+        },
+        "values": {
+          "@@FIELD:config:access_token@@": {
+            "ref": "$.authorize.result.access_token"
+          },
+          "@@FIELD:config:refresh_token@@": {
+            "ref": "$.authorize.result.refresh_token"
+          },
+          "@@FIELD:config:checked_at@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:config:token_expiry_ms@@": {
+            "ref": "$.authorize.result.expires_at"
+          },
+          "@@FIELD:config:auth_status@@": {
+            "option": "已授权"
+          },
+          "@@FIELD:config:auth_code@@": "",
+          "@@FIELD:config:error@@": ""
+        }
+      }
+    },
+    "auth_failed": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "all"
+        },
+        "values": {
+          "@@FIELD:accounts:balance_status@@": {
+            "option": "失败"
+          },
+          "@@FIELD:accounts:balance_error@@": {
+            "ref": "$.authorize.result.error"
+          }
+        }
+      }
+    },
+    "fetch": {
+      "type": "Python",
+      "next": "fetch_ok",
+      "data": {
+        "code": "ACCOUNT_ID_FIELD = '@@FIELD:accounts:local_account_id@@'\n\"\"\"Official LOCAL account balance; input/output contain no persisted credentials.\"\"\"\ndef main(params: dict):\n    import json\n    import time\n    import urllib.parse\n    import urllib.request\n    from decimal import Decimal\n\n    records = json.loads(params.get(\"records\") or \"[]\")\n    ids = sorted({str(row.get(ACCOUNT_ID_FIELD) or \"\").strip() for row in records})\n    if len(ids) > 500:\n        return {\"rows\": [], \"ok\": \"no\", \"error\": \"当前工作流每次最多处理500个账户，请缩小账号清单后再运行\"}\n    rows = []\n\n    def fetch(batch):\n        query = urllib.parse.urlencode({\"account_type\": \"LOCAL\", \"account_ids\": json.dumps([int(x) for x in batch])})\n        req = urllib.request.Request(\"https://api.oceanengine.com/open_api/v3.0/account/fund/get/?\" + query,\n            headers={\"Access-Token\": params[\"access_token\"]})\n        try:\n            with urllib.request.urlopen(req, timeout=25) as response:\n                body = json.loads(response.read())\n            if body.get(\"code\") != 0:\n                return {}, \"巨量错误码：\" + str(body.get(\"code\")) + \"；请求ID：\" + str(body.get(\"request_id\", \"\"))\n            return {str(r[\"account_id\"]): r for r in (body.get(\"data\") or {}).get(\"list\", [])}, \"\"\n        except Exception as exc:\n            return {}, \"余额请求失败：\" + type(exc).__name__\n\n    valid = [x for x in ids if x.isdigit()]\n    for account_id in ids:\n        if not account_id.isdigit():\n            rows.append({\"account_id\": account_id, \"ok\": \"no\", \"balance\": 0, \"error\": \"本地推账户ID为空或不是数字文本\"})\n    for offset in range(0, len(valid), 20):\n        batch = valid[offset:offset + 20]\n        data, error = fetch(batch)\n        for account_id in batch:\n            item = data.get(account_id)\n            item_error = error\n            if error and len(batch) > 1:\n                time.sleep(1.1)\n                one, item_error = fetch([account_id])\n                item = one.get(account_id)\n            value = item.get(\"balance\") if item else None\n            ok = value is not None\n            rows.append({\"account_id\": account_id, \"ok\": \"yes\" if ok else \"no\",\n                \"balance\": float(Decimal(str(value)) / 100) if ok else 0,\n                \"error\": \"\" if ok else item_error or \"接口未返回该账户余额，请检查授权\"})\n        if offset + 20 < len(valid):\n            time.sleep(1.1)\n    return {\"rows\": [json.dumps(r, ensure_ascii=False) for r in rows], \"ok\": \"yes\", \"error\": \"\"}\n",
+        "params": [
+          {
+            "name": "records",
+            "type": "string",
+            "value": {
+              "ref": "$.find_accounts.records"
+            }
+          },
+          {
+            "name": "access_token",
+            "type": "string",
+            "value": {
+              "ref": "$.authorize.result.access_token"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "rows": [
+              ""
+            ],
+            "ok": "yes",
+            "error": ""
+          }
+        }
+      }
+    },
+    "fetch_ok": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "rows"
+        },
+        {
+          "id": "default",
+          "to": "fetch_failed"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.fetch.result.ok"
+            },
+            "op": "EQ",
+            "right": "yes"
+          }
+        }
+      }
+    },
+    "fetch_failed": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "all"
+        },
+        "values": {
+          "@@FIELD:accounts:balance_status@@": {
+            "option": "失败"
+          },
+          "@@FIELD:accounts:balance_error@@": {
+            "ref": "$.fetch.result.error"
+          }
+        }
+      }
+    },
+    "rows": {
+      "type": "Loop",
+      "loopEntry": "row",
+      "data": {
+        "mode": "array",
+        "items": {
+          "ref": "$.fetch.result.rows[*]"
+        },
+        "maxRuns": 500
+      }
+    },
+    "row": {
+      "type": "Python",
+      "next": "ok",
+      "data": {
+        "code": "def main(params: dict):\n    import json\n    return json.loads(params['row'])\n",
+        "params": [
+          {
+            "name": "row",
+            "type": "string",
+            "value": {
+              "ref": "$.rows.item"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "account_id": "",
+            "ok": "yes",
+            "balance": 0,
+            "error": ""
+          }
+        }
+      }
+    },
+    "ok": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "write_balance"
+        },
+        {
+          "id": "default",
+          "to": "write_error"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.row.result.ok"
+            },
+            "op": "EQ",
+            "right": "yes"
+          }
+        }
+      }
+    },
+    "write_balance": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:accounts:local_account_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.row.result.account_id"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:accounts:balance@@": {
+            "ref": "$.row.result.balance"
+          },
+          "@@FIELD:accounts:balance_time@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:accounts:balance_status@@": {
+            "option": "成功"
+          },
+          "@@FIELD:accounts:balance_error@@": ""
+        }
+      }
+    },
+    "write_error": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:accounts:local_account_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.row.result.account_id"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:accounts:balance_status@@": {
+            "option": "失败"
+          },
+          "@@FIELD:accounts:balance_error@@": {
+            "ref": "$.row.result.error"
+          }
+        }
+      }
+    }
+  }
+}
