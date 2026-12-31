@@ -1,0 +1,1514 @@
+{
+  "accounts": {
+    "name": "账号清单",
+    "fields": {
+      "account_key": {
+        "fieldName": "账户标识（自动）",
+        "type": "text"
+      },
+      "local_account_id": {
+        "fieldName": "本地推账户ID",
+        "type": "text"
+      },
+      "account_name": {
+        "fieldName": "账户名称",
+        "type": "text"
+      },
+      "start_date": {
+        "fieldName": "查询开始日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "end_date": {
+        "fieldName": "查询结束日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "scope": {
+        "fieldName": "查询范围",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "全部"
+            },
+            {
+              "name": "标准投放"
+            },
+            {
+              "name": "全域投放"
+            }
+          ]
+        }
+      },
+      "sync_status": {
+        "fieldName": "同步状态",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "未运行"
+            },
+            {
+              "name": "运行中"
+            },
+            {
+              "name": "成功"
+            },
+            {
+              "name": "部分成功"
+            },
+            {
+              "name": "失败"
+            }
+          ]
+        }
+      },
+      "run_id": {
+        "fieldName": "最新运行ID",
+        "type": "text"
+      },
+      "last_success_at": {
+        "fieldName": "最后成功时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "standard_count": {
+        "fieldName": "标准及权益写入数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "roi2_count": {
+        "fieldName": "全域写入数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "error_summary": {
+        "fieldName": "错误摘要",
+        "type": "text"
+      },
+      "notes": {
+        "fieldName": "备注",
+        "type": "text"
+      },
+      "query_button": {
+        "fieldName": "查询投放数据",
+        "type": "button",
+        "config": {
+          "color": "#3F85FF",
+          "text": "点击"
+        }
+      },
+      "balance": {
+        "fieldName": "账号最新余额（元）",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "balance_button": {
+        "fieldName": "更新所有账户余额",
+        "type": "button",
+        "config": {
+          "color": "#3F85FF",
+          "text": "全部更新"
+        }
+      },
+      "balance_time": {
+        "fieldName": "余额更新时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD HH:mm:ss"
+        }
+      },
+      "balance_status": {
+        "fieldName": "余额查询状态",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "未查询"
+            },
+            {
+              "name": "查询中"
+            },
+            {
+              "name": "成功"
+            },
+            {
+              "name": "失败"
+            }
+          ]
+        }
+      },
+      "balance_error": {
+        "fieldName": "余额查询提示",
+        "type": "text"
+      }
+    }
+  },
+  "config": {
+    "name": "开发配置信息",
+    "fields": {
+      "config_key": {
+        "fieldName": "配置名称（无需修改）",
+        "type": "text"
+      },
+      "app_id": {
+        "fieldName": "应用ID（必填）",
+        "type": "text"
+      },
+      "auth_status": {
+        "fieldName": "授权状态",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "未配置"
+            },
+            {
+              "name": "待授权"
+            },
+            {
+              "name": "已授权"
+            },
+            {
+              "name": "已过期"
+            },
+            {
+              "name": "失败"
+            }
+          ]
+        }
+      },
+      "checked_at": {
+        "fieldName": "最后校验时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "error": {
+        "fieldName": "校验错误",
+        "type": "text"
+      },
+      "app_secret": {
+        "fieldName": "应用密钥（仅管理员）",
+        "type": "text"
+      },
+      "access_token": {
+        "fieldName": "访问令牌（自动）",
+        "type": "text"
+      },
+      "refresh_token": {
+        "fieldName": "刷新令牌（自动）",
+        "type": "text"
+      },
+      "auth_code": {
+        "fieldName": "授权码（首次必填）",
+        "type": "text"
+      },
+      "auth_button": {
+        "fieldName": "获取或刷新授权",
+        "type": "button",
+        "config": {
+          "color": "#3F85FF",
+          "text": "授权 / 刷新"
+        }
+      },
+      "token_expiry_ms": {
+        "fieldName": "令牌到期毫秒（自动）",
+        "type": "text"
+      }
+    }
+  },
+  "bulk": {
+    "name": "所有账号投放计划查询",
+    "fields": {
+      "name": {
+        "fieldName": "查询任务",
+        "type": "text"
+      },
+      "start_date": {
+        "fieldName": "查询开始日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "end_date": {
+        "fieldName": "查询结束日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "button": {
+        "fieldName": "查询所有账号投放数据",
+        "type": "button",
+        "config": {
+          "color": "#3F85FF",
+          "text": "全部查询"
+        }
+      },
+      "status": {
+        "fieldName": "查询状态",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "未运行"
+            },
+            {
+              "name": "运行中"
+            },
+            {
+              "name": "成功"
+            },
+            {
+              "name": "部分成功"
+            },
+            {
+              "name": "失败"
+            }
+          ]
+        }
+      },
+      "total": {
+        "fieldName": "账户总数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "completed": {
+        "fieldName": "已完成账户数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "failed": {
+        "fieldName": "异常账户数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "standard": {
+        "fieldName": "标准及权益写入数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "roi2": {
+        "fieldName": "全域写入数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "current": {
+        "fieldName": "查询进度",
+        "type": "text"
+      },
+      "error": {
+        "fieldName": "查询提示",
+        "type": "text"
+      },
+      "finished_at": {
+        "fieldName": "完成时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD HH:mm:ss"
+        }
+      },
+      "batch_id": {
+        "fieldName": "批次编号（自动）",
+        "type": "text"
+      }
+    }
+  },
+  "standard": {
+    "name": "标准投放日明细",
+    "fields": {
+      "data_key": {
+        "fieldName": "记录编号（自动）",
+        "type": "text"
+      },
+      "stat_date": {
+        "fieldName": "统计日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "local_account_id": {
+        "fieldName": "本地推账户ID",
+        "type": "text"
+      },
+      "account_name": {
+        "fieldName": "账户名称",
+        "type": "text"
+      },
+      "project_id": {
+        "fieldName": "项目ID",
+        "type": "text"
+      },
+      "project_name": {
+        "fieldName": "项目名称",
+        "type": "text"
+      },
+      "subtype": {
+        "fieldName": "业务分类",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "标准推广"
+            },
+            {
+              "name": "短视频/图文权益"
+            },
+            {
+              "name": "直播权益"
+            },
+            {
+              "name": "类型待确认"
+            },
+            {
+              "name": "权益推广（形式待确认）"
+            }
+          ]
+        }
+      },
+      "raw_marketing": {
+        "fieldName": "营销目标",
+        "type": "text"
+      },
+      "raw_delivery_scene": {
+        "fieldName": "投放场景",
+        "type": "text"
+      },
+      "status": {
+        "fieldName": "项目状态",
+        "type": "text"
+      },
+      "create": {
+        "fieldName": "项目创建时间",
+        "type": "text"
+      },
+      "start": {
+        "fieldName": "投放开始日期",
+        "type": "text"
+      },
+      "end": {
+        "fieldName": "投放结束日期",
+        "type": "text"
+      },
+      "poi_id": {
+        "fieldName": "门店ID",
+        "type": "text"
+      },
+      "poi_name": {
+        "fieldName": "门店名称",
+        "type": "text"
+      },
+      "budget": {
+        "fieldName": "预算",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "bid": {
+        "fieldName": "出价",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "cost": {
+        "fieldName": "消耗",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "show": {
+        "fieldName": "曝光次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "click": {
+        "fieldName": "点击次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "orders": {
+        "fieldName": "成交订单数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "amount": {
+        "fieldName": "成交金额",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "roi": {
+        "fieldName": "支付ROI",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "poi_recommend": {
+        "fieldName": "浏览商户人数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "total_play": {
+        "fieldName": "视频播放次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "run": {
+        "fieldName": "运行ID",
+        "type": "text"
+      },
+      "sync_time": {
+        "fieldName": "同步时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "source": {
+        "fieldName": "数据来源",
+        "type": "text"
+      },
+      "raw_json": {
+        "fieldName": "原始数据JSON",
+        "type": "text"
+      },
+      "metric_attribution_clue_confirm": {
+        "fieldName": "确认意向数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_clue_confirm_cost": {
+        "fieldName": "确认意向成本（元，计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_clue_high_intention": {
+        "fieldName": "预付定金数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_clue_high_intention_cost": {
+        "fieldName": "预付定金成本（元，计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_clue_message_cnt": {
+        "fieldName": "私信留资数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_clue_pay_order_cnt": {
+        "fieldName": "团购线索数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_conversion_class_cost": {
+        "fieldName": "正价课购买成本（元，计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_conversion_class_count": {
+        "fieldName": "正价课购买数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_conversion_rate": {
+        "fieldName": "转化率（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_convert_cnt": {
+        "fieldName": "转化数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_convert_cost": {
+        "fieldName": "转化成本（元，计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_form_cnt": {
+        "fieldName": "表单提交数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_intention_form_cnt": {
+        "fieldName": "意向表单数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_intention_message_clue_cnt": {
+        "fieldName": "意向咨询数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_intention_message_clue_cost": {
+        "fieldName": "私信意向成本（元，计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_intention_phone_cnt": {
+        "fieldName": "意向话单数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_message_action_cnt": {
+        "fieldName": "私信咨询数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_phone_confirm_cnt": {
+        "fieldName": "电话拨打数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_attribution_phone_connect_cnt": {
+        "fieldName": "电话接通数（计费时间）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_clue_message_count": {
+        "fieldName": "私信留资数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_clue_pay_order_cnt": {
+        "fieldName": "团购线索数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_conversion_cost": {
+        "fieldName": "转化成本（元）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_conversion_rate": {
+        "fieldName": "转化率",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_convert_cnt": {
+        "fieldName": "转化数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_cost_per_video_oto_pay_order_7d": {
+        "fieldName": "长效支付订单成本（元）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_cpc_platform": {
+        "fieldName": "点击均价（元）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_cpm_platform": {
+        "fieldName": "平均千次展示费用（元）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_ctr": {
+        "fieldName": "点击率",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_dy_collect": {
+        "fieldName": "视频收藏次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_dy_comment": {
+        "fieldName": "视频评论次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_dy_follow": {
+        "fieldName": "新增粉丝数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_dy_home_visited": {
+        "fieldName": "主页访问量",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_dy_like": {
+        "fieldName": "视频点赞次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_dy_like_rate": {
+        "fieldName": "视频点赞率",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_dy_share": {
+        "fieldName": "视频分享次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_form_cnt": {
+        "fieldName": "表单提交数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_intention_form_cnt": {
+        "fieldName": "意向表单数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_intention_message_clue_cnt": {
+        "fieldName": "意向咨询数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_intention_phone_cnt": {
+        "fieldName": "意向话单数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_live_groupon_product_click_count": {
+        "fieldName": "直播间商品点击次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_live_oto_pay_order_count": {
+        "fieldName": "直播间成交订单数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_live_oto_pay_order_roi": {
+        "fieldName": "直播间支付ROI",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_live_oto_pay_order_stat_amount": {
+        "fieldName": "直播间成交金额（元）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_live_watch_one_minute_count": {
+        "fieldName": "直播间超1分钟停留次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_luban_live_comment_cnt": {
+        "fieldName": "直播间评论次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_luban_live_enter_cnt": {
+        "fieldName": "直播间观看次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_luban_live_share_cnt": {
+        "fieldName": "直播间分享次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_message_action_cnt": {
+        "fieldName": "私信咨询数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_phone_confirm_cnt": {
+        "fieldName": "电话拨打数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_phone_connect_cnt": {
+        "fieldName": "电话接通数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_play_25_feed_break": {
+        "fieldName": "视频25%进度播放次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_play_50_feed_break": {
+        "fieldName": "视频50%进度播放次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_play_75_feed_break": {
+        "fieldName": "视频75%进度播放次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_play_duration_3s": {
+        "fieldName": "视频3秒播放次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_play_duration_5s": {
+        "fieldName": "视频5秒播放次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_play_duration_5s_show_cnt_rate": {
+        "fieldName": "视频5秒播放率",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_play_over": {
+        "fieldName": "视频播放完成次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_play_over_rate": {
+        "fieldName": "视频完播率",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_video_oto_pay_order_count": {
+        "fieldName": "短视频成交订单数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_video_oto_pay_order_count_7d": {
+        "fieldName": "长效支付订单数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_video_oto_pay_order_roi": {
+        "fieldName": "短视频支付ROI",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_video_oto_pay_order_roi_7d": {
+        "fieldName": "长效支付ROI",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_video_oto_pay_order_stat_amount": {
+        "fieldName": "短视频成交金额（元）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "metric_video_oto_pay_order_stat_amount_7d": {
+        "fieldName": "长效支付订单金额（元）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "meta_project_modify_time": {
+        "fieldName": "项目修改时间",
+        "type": "text"
+      },
+      "meta_ad_type": {
+        "fieldName": "广告类型",
+        "type": "text"
+      },
+      "meta_bid_type": {
+        "fieldName": "出价方式",
+        "type": "text"
+      },
+      "meta_delivery_goal": {
+        "fieldName": "投放目标",
+        "type": "text"
+      },
+      "meta_project_budget_mode": {
+        "fieldName": "预算模式",
+        "type": "text"
+      },
+      "meta_external_action": {
+        "fieldName": "优化目标",
+        "type": "text"
+      },
+      "meta_opt_status": {
+        "fieldName": "启停状态码（官方）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "meta_poi_scope": {
+        "fieldName": "门店投放范围",
+        "type": "text"
+      },
+      "meta_product_id": {
+        "fieldName": "商品ID",
+        "type": "text"
+      },
+      "meta_product_name": {
+        "fieldName": "商品名称",
+        "type": "text"
+      },
+      "meta_product_image_url": {
+        "fieldName": "商品图片地址",
+        "type": "text"
+      }
+    }
+  },
+  "roi2": {
+    "name": "全域投放日明细",
+    "fields": {
+      "data_key": {
+        "fieldName": "记录编号（自动）",
+        "type": "text"
+      },
+      "stat_date": {
+        "fieldName": "统计日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "local_account_id": {
+        "fieldName": "本地推账户ID",
+        "type": "text"
+      },
+      "account_name": {
+        "fieldName": "账户名称",
+        "type": "text"
+      },
+      "type": {
+        "fieldName": "全域类型",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "门店全域"
+            },
+            {
+              "name": "直播全域"
+            }
+          ]
+        }
+      },
+      "grain": {
+        "fieldName": "数据粒度",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "门店"
+            },
+            {
+              "name": "抖音号"
+            },
+            {
+              "name": "账户汇总"
+            }
+          ]
+        }
+      },
+      "object_id": {
+        "fieldName": "统计对象ID",
+        "type": "text"
+      },
+      "object_name": {
+        "fieldName": "统计对象名称",
+        "type": "text"
+      },
+      "cost": {
+        "fieldName": "消耗",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "show": {
+        "fieldName": "直播间曝光次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "watch": {
+        "fieldName": "直播间观看次数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "orders": {
+        "fieldName": "成交订单数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "amount": {
+        "fieldName": "成交金额",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "roi": {
+        "fieldName": "支付ROI",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "cpa": {
+        "fieldName": "成交订单成本",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "available_status": {
+        "fieldName": "指标可用状态",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "完整"
+            },
+            {
+              "name": "部分字段可用"
+            },
+            {
+              "name": "接口未提供"
+            }
+          ]
+        }
+      },
+      "run": {
+        "fieldName": "运行ID",
+        "type": "text"
+      },
+      "sync_time": {
+        "fieldName": "同步时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "source": {
+        "fieldName": "数据来源",
+        "type": "text"
+      },
+      "scope_note": {
+        "fieldName": "口径说明",
+        "type": "text"
+      },
+      "raw_json": {
+        "fieldName": "原始数据JSON",
+        "type": "text"
+      }
+    }
+  },
+  "dashboard_source": {
+    "name": "仪表盘日数据源",
+    "fields": {
+      "data_key": {
+        "fieldName": "仪表盘数据键",
+        "type": "text"
+      },
+      "stat_date": {
+        "fieldName": "统计日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "local_account_id": {
+        "fieldName": "本地推账户ID",
+        "type": "text"
+      },
+      "account_name": {
+        "fieldName": "账户名称",
+        "type": "text"
+      },
+      "data_type": {
+        "fieldName": "数据类型",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "标准投放"
+            },
+            {
+              "name": "全域投放"
+            }
+          ]
+        }
+      },
+      "subtype": {
+        "fieldName": "业务子类型",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "标准推广"
+            },
+            {
+              "name": "短视频/图文权益"
+            },
+            {
+              "name": "直播权益"
+            },
+            {
+              "name": "门店全域"
+            },
+            {
+              "name": "直播全域"
+            },
+            {
+              "name": "类型待确认"
+            },
+            {
+              "name": "权益推广（形式待确认）"
+            }
+          ]
+        }
+      },
+      "object_type": {
+        "fieldName": "对象类型",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "项目"
+            },
+            {
+              "name": "门店"
+            },
+            {
+              "name": "抖音号"
+            },
+            {
+              "name": "账户汇总"
+            }
+          ]
+        }
+      },
+      "object_id": {
+        "fieldName": "对象ID",
+        "type": "text"
+      },
+      "object_name": {
+        "fieldName": "对象名称",
+        "type": "text"
+      },
+      "cost": {
+        "fieldName": "消耗",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "show": {
+        "fieldName": "曝光次数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "click": {
+        "fieldName": "点击次数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "orders": {
+        "fieldName": "成交订单数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "amount": {
+        "fieldName": "成交金额",
+        "type": "currency",
+        "config": {
+          "currencyType": "CNY",
+          "formatter": "FLOAT_2"
+        }
+      },
+      "roi": {
+        "fieldName": "支付ROI",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "source_table": {
+        "fieldName": "源表",
+        "type": "text"
+      },
+      "source_key": {
+        "fieldName": "源数据键",
+        "type": "text"
+      },
+      "run": {
+        "fieldName": "运行ID",
+        "type": "text"
+      },
+      "sync_time": {
+        "fieldName": "同步时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      }
+    }
+  },
+  "runs": {
+    "name": "同步运行日志",
+    "fields": {
+      "run_id": {
+        "fieldName": "运行ID",
+        "type": "text"
+      },
+      "account_record_id": {
+        "fieldName": "账号记录ID",
+        "type": "text"
+      },
+      "local_account_id": {
+        "fieldName": "本地推账户ID",
+        "type": "text"
+      },
+      "account_name": {
+        "fieldName": "账户名称",
+        "type": "text"
+      },
+      "start_date": {
+        "fieldName": "查询开始日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "end_date": {
+        "fieldName": "查询结束日期",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD"
+        }
+      },
+      "scope": {
+        "fieldName": "查询范围",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "全部"
+            },
+            {
+              "name": "标准投放"
+            },
+            {
+              "name": "全域投放"
+            }
+          ]
+        }
+      },
+      "started_at": {
+        "fieldName": "任务启动时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD HH:mm:ss"
+        }
+      },
+      "finished_at": {
+        "fieldName": "任务完成时间",
+        "type": "date",
+        "config": {
+          "formatter": "YYYY-MM-DD HH:mm:ss"
+        }
+      },
+      "status": {
+        "fieldName": "运行状态",
+        "type": "singleSelect",
+        "config": {
+          "options": [
+            {
+              "name": "运行中"
+            },
+            {
+              "name": "成功"
+            },
+            {
+              "name": "部分成功"
+            },
+            {
+              "name": "失败"
+            },
+            {
+              "name": "待写入"
+            }
+          ]
+        }
+      },
+      "pages": {
+        "fieldName": "接口页数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "fetched": {
+        "fieldName": "抓取行数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "created": {
+        "fieldName": "新增行数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "updated": {
+        "fieldName": "更新行数",
+        "type": "number",
+        "config": {
+          "formatter": "INT"
+        }
+      },
+      "standard": {
+        "fieldName": "标准写入数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "roi2": {
+        "fieldName": "全域写入数",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "failed_stage": {
+        "fieldName": "失败阶段",
+        "type": "text"
+      },
+      "error_code": {
+        "fieldName": "错误代码",
+        "type": "text"
+      },
+      "error_message": {
+        "fieldName": "错误信息",
+        "type": "text"
+      },
+      "request_id": {
+        "fieldName": "官方请求ID",
+        "type": "text"
+      },
+      "idempotency": {
+        "fieldName": "幂等键",
+        "type": "text"
+      },
+      "notes": {
+        "fieldName": "备注",
+        "type": "text"
+      },
+      "queue_kind": {
+        "fieldName": "写入目标（系统）",
+        "type": "text"
+      },
+      "queue_payload": {
+        "fieldName": "待写入数据（系统）",
+        "type": "text"
+      },
+      "expected_days": {
+        "fieldName": "预计查询天数（系统）",
+        "type": "number",
+        "config": {
+          "formatter": "FLOAT_2"
+        }
+      },
+      "stat_date": {
+        "fieldName": "数据日期（自动）",
+        "type": "formula",
+        "config": {
+          "formatter": "YYYY-MM-DD",
+          "formula": "IF([写入目标（系统）]=\"CONTROL\",BLANK(),DATEADD([查询开始日期],RIGHT([备注],2)*1,\"d\"))"
+        }
+      },
+      "bulk_id": {
+        "fieldName": "全账号批次（系统）",
+        "type": "text"
+      }
+    }
+  }
+}
