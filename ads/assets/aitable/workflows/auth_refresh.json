@@ -1,0 +1,217 @@
+{
+  "version": "workflow-dsl/v1",
+  "name": "00 定时保活：每周自动刷新巨量授权",
+  "trigger": "start",
+  "steps": {
+    "start": {
+      "type": "Scheduled",
+      "next": "find_config",
+      "data": {
+        "mode": "weekly",
+        "weekdays": [1],
+        "time": "09:00",
+        "timezone": "GMT+08:00"
+      }
+    },
+    "find_config": {
+      "type": "FindRecords",
+      "next": "config",
+      "data": {
+        "sheetId": "@@TABLE:config@@",
+        "where": {
+          "left": "@@FIELD:config:config_key@@",
+          "op": "EQ",
+          "right": "本店应用授权"
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:config:app_id@@",
+          "@@FIELD:config:app_secret@@",
+          "@@FIELD:config:access_token@@",
+          "@@FIELD:config:refresh_token@@",
+          "@@FIELD:config:auth_code@@",
+          "@@FIELD:config:token_expiry_ms@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "config": {
+      "type": "Loop",
+      "loopEntry": "authorize",
+      "next": null,
+      "data": {
+        "mode": "array",
+        "items": {
+          "ref": "$.find_config.records[*]"
+        },
+        "maxRuns": 1
+      }
+    },
+    "authorize": {
+      "type": "Python",
+      "next": "check",
+      "data": {
+        "code": "def main(params: dict):\n    return {\"ok\": \"no\", \"error\": \"代码由安装脚本注入 scripts/runtime/auth.py\"}\n",
+        "params": [
+          {
+            "name": "app_id",
+            "type": "string",
+            "value": {
+              "ref": "$.config.item.@@FIELD:config:app_id@@"
+            }
+          },
+          {
+            "name": "app_secret",
+            "type": "string",
+            "value": {
+              "ref": "$.config.item.@@FIELD:config:app_secret@@"
+            }
+          },
+          {
+            "name": "access_token",
+            "type": "string",
+            "value": {
+              "ref": "$.config.item.@@FIELD:config:access_token@@"
+            }
+          },
+          {
+            "name": "refresh_token",
+            "type": "string",
+            "value": {
+              "ref": "$.config.item.@@FIELD:config:refresh_token@@"
+            }
+          },
+          {
+            "name": "auth_code",
+            "type": "string",
+            "value": {
+              "ref": "$.config.item.@@FIELD:config:auth_code@@"
+            }
+          },
+          {
+            "name": "enabled",
+            "type": "string",
+            "value": "启用"
+          },
+          {
+            "name": "expires_at",
+            "type": "string",
+            "value": {
+              "ref": "$.config.item.@@FIELD:config:token_expiry_ms@@"
+            }
+          },
+          {
+            "name": "force",
+            "type": "string",
+            "value": "no"
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "ok": "yes",
+            "error": "",
+            "access_token": "",
+            "refresh_token": "",
+            "expires_at": 1,
+            "checked_at": 1
+          }
+        }
+      }
+    },
+    "check": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "save"
+        },
+        {
+          "id": "default",
+          "to": "failed"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.authorize.result.ok"
+            },
+            "op": "EQ",
+            "right": "yes"
+          }
+        }
+      }
+    },
+    "save": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:config@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:config:config_key@@",
+            "op": "EQ",
+            "right": "本店应用授权"
+          }
+        },
+        "values": {
+          "@@FIELD:config:access_token@@": {
+            "ref": "$.authorize.result.access_token"
+          },
+          "@@FIELD:config:refresh_token@@": {
+            "ref": "$.authorize.result.refresh_token"
+          },
+          "@@FIELD:config:token_expiry_ms@@": {
+            "ref": "$.authorize.result.expires_at"
+          },
+          "@@FIELD:config:auth_status@@": {
+            "option": "已授权"
+          },
+          "@@FIELD:config:auth_code@@": "",
+          "@@FIELD:config:error@@": ""
+        }
+      }
+    },
+    "failed": {
+      "type": "UpdateRecord",
+      "next": "notify",
+      "data": {
+        "sheetId": "@@TABLE:config@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:config:config_key@@",
+            "op": "EQ",
+            "right": "本店应用授权"
+          }
+        },
+        "values": {
+          "@@FIELD:config:auth_status@@": {
+            "option": "失败"
+          },
+          "@@FIELD:config:error@@": {
+            "ref": "$.authorize.result.error"
+          }
+        }
+      }
+    },
+    "notify": {
+      "type": "SendMessage",
+      "next": null,
+      "data": {
+        "title": "本地推AI表：自动刷新授权失败",
+        "content": [
+          { "text": "定时保活任务刷新巨量授权失败，请到「开发配置信息」重新填写授权码。错误信息：" },
+          { "ref": "$.authorize.result.error" }
+        ],
+        "to": {
+          "users": [
+            { "ref": "$.system_node.ownerUserId" }
+          ]
+        }
+      }
+    }
+  }
+}
