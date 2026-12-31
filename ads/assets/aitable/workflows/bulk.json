@@ -1,0 +1,919 @@
+{
+  "version": "workflow-dsl/v1",
+  "name": "07 全账号查询：按日期逐账户取数",
+  "trigger": "start",
+  "steps": {
+    "prepare": {
+      "type": "Python",
+      "next": "running",
+      "data": {
+        "code": "def main(params: dict):\n    import uuid\n    from datetime import datetime, timedelta, timezone\n    tz = timezone(timedelta(hours=8))\n    result = {\"ok\": \"no\", \"error\": \"\", \"days\": [], \"batch_id\": str(uuid.uuid4()),\n              \"day_count\": 0, \"now\": int(datetime.now(tz).timestamp() * 1000)}\n    try:\n        if params.get(\"enabled\", \"启用\") != \"启用\":\n            raise ValueError(\"当前账户未启用\")\n        for name in (\"local_account_id\", \"account_name\"):\n            if not str(params.get(name) or \"\").strip():\n                raise ValueError(\"请补齐账户名称和本地推账户ID\")\n        if not str(params[\"local_account_id\"]).isdigit():\n            raise ValueError(\"本地推账户ID必须是数字文本\")\n        def parse(value):\n            text = str(value or \"\")\n            if text.isdigit():\n                return datetime.fromtimestamp(float(text) / 1000, tz).date()\n            return datetime.fromisoformat(text.replace(\"Z\", \"+00:00\")).date()\n        start, end = parse(params[\"start_date\"]), parse(params[\"end_date\"])\n        if end < start or (end - start).days >= 31:\n            raise ValueError(\"查询开始/结束日期不正确；每次最多31天\")\n        if end >= datetime.now(tz).date():\n            raise ValueError(\"全域受众报表只支持昨日及以前的数据，请把结束日期设为昨日或更早\")\n        if params.get(\"scope\") not in (\"全部\", \"标准投放\", \"全域投放\"):\n            raise ValueError(\"请选择查询范围\")\n        for i in range((end - start).days + 1):\n            day = start + timedelta(days=i)\n            result[\"days\"].append(day.isoformat())\n        result.update(ok=\"yes\", day_count=len(result[\"days\"]))\n    except (ValueError, KeyError, TypeError) as exc:\n        result[\"error\"] = str(exc)\n    return result\n",
+        "params": [
+          {
+            "name": "local_account_id",
+            "type": "string",
+            "value": {
+              "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+            }
+          },
+          {
+            "name": "account_name",
+            "type": "string",
+            "value": {
+              "ref": "$.account.item.@@FIELD:accounts:account_name@@"
+            }
+          },
+          {
+            "name": "start_date",
+            "type": "date-time",
+            "value": {
+              "ref": "$.start.@@FIELD:bulk:start_date@@"
+            }
+          },
+          {
+            "name": "end_date",
+            "type": "date-time",
+            "value": {
+              "ref": "$.start.@@FIELD:bulk:end_date@@"
+            }
+          },
+          {
+            "name": "scope",
+            "type": "string",
+            "value": "全部"
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "ok": "yes",
+            "error": "",
+            "days": [
+              "2026-09-01"
+            ],
+            "batch_id": "",
+            "day_count": 1,
+            "now": 1
+          }
+        }
+      }
+    },
+    "find_config": {
+      "type": "FindRecords",
+      "next": "authorize",
+      "data": {
+        "sheetId": "@@TABLE:config@@",
+        "where": {
+          "left": "@@FIELD:config:app_id@@",
+          "op": "EXIST"
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:config:config_key@@",
+          "@@FIELD:config:app_id@@",
+          "@@FIELD:config:auth_status@@",
+          "@@FIELD:config:checked_at@@",
+          "@@FIELD:config:error@@",
+          "@@FIELD:config:app_secret@@",
+          "@@FIELD:config:access_token@@",
+          "@@FIELD:config:refresh_token@@",
+          "@@FIELD:config:auth_code@@",
+          "@@FIELD:config:token_expiry_ms@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "auth_ok": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "save_auth"
+        },
+        {
+          "id": "default",
+          "to": "auth_failed"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.authorize.result.ok"
+            },
+            "op": "EQ",
+            "right": "yes"
+          }
+        }
+      }
+    },
+    "auth_failed": {
+      "type": "UpdateRecord",
+      "next": "marker_auth_failed",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:accounts:local_account_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:accounts:sync_status@@": {
+            "option": "失败"
+          },
+          "@@FIELD:accounts:error_summary@@": {
+            "ref": "$.authorize.result.error"
+          }
+        }
+      }
+    },
+    "save_auth": {
+      "type": "UpdateRecord",
+      "next": "days",
+      "data": {
+        "sheetId": "@@TABLE:config@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:config:app_id@@",
+            "op": "EXIST"
+          }
+        },
+        "values": {
+          "@@FIELD:config:access_token@@": {
+            "ref": "$.authorize.result.access_token"
+          },
+          "@@FIELD:config:refresh_token@@": {
+            "ref": "$.authorize.result.refresh_token"
+          },
+          "@@FIELD:config:checked_at@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:config:token_expiry_ms@@": {
+            "ref": "$.authorize.result.expires_at"
+          },
+          "@@FIELD:config:auth_status@@": {
+            "option": "已授权"
+          },
+          "@@FIELD:config:auth_code@@": "",
+          "@@FIELD:config:error@@": ""
+        }
+      }
+    },
+    "running": {
+      "type": "UpdateRecord",
+      "next": "marker",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:accounts:local_account_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:accounts:sync_status@@": {
+            "option": "运行中"
+          },
+          "@@FIELD:accounts:run_id@@": {
+            "ref": "$.prepare.result.batch_id"
+          },
+          "@@FIELD:accounts:error_summary@@": "",
+          "@@FIELD:accounts:standard_count@@": 0,
+          "@@FIELD:accounts:roi2_count@@": 0,
+          "@@FIELD:accounts:notes@@": "阶段：授权已读取，按所选起止日期逐日查询",
+          "@@FIELD:accounts:account_key@@": {
+            "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+          },
+          "@@FIELD:accounts:start_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:bulk:start_date@@"
+            }
+          },
+          "@@FIELD:accounts:end_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:bulk:end_date@@"
+            }
+          },
+          "@@FIELD:accounts:scope@@": {
+            "option": "全部"
+          }
+        }
+      }
+    },
+    "marker": {
+      "type": "CreateRecord",
+      "next": "find_config",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "values": {
+          "@@FIELD:runs:run_id@@": {
+            "ref": "$.prepare.result.batch_id"
+          },
+          "@@FIELD:runs:idempotency@@": {
+            "ref": "$.prepare.result.batch_id"
+          },
+          "@@FIELD:runs:account_record_id@@": {
+            "ref": "$.account.item.rowId"
+          },
+          "@@FIELD:runs:local_account_id@@": {
+            "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+          },
+          "@@FIELD:runs:account_name@@": {
+            "ref": "$.account.item.@@FIELD:accounts:account_name@@"
+          },
+          "@@FIELD:runs:expected_days@@": {
+            "ref": "$.prepare.result.day_count"
+          },
+          "@@FIELD:runs:status@@": {
+            "option": "运行中"
+          },
+          "@@FIELD:runs:queue_kind@@": "CONTROL",
+          "@@FIELD:runs:notes@@": "查询控制记录",
+          "@@FIELD:runs:started_at@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:runs:start_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:bulk:start_date@@"
+            }
+          },
+          "@@FIELD:runs:end_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:bulk:end_date@@"
+            }
+          },
+          "@@FIELD:runs:scope@@": {
+            "option": "全部"
+          },
+          "@@FIELD:runs:bulk_id@@": {
+            "ref": "$.bulk_prepare.result.batch_id"
+          }
+        }
+      }
+    },
+    "days": {
+      "type": "Loop",
+      "loopEntry": "before_query",
+      "next": "marker_done",
+      "data": {
+        "mode": "array",
+        "items": {
+          "ref": "$.prepare.result.days[*]"
+        },
+        "maxRuns": 31
+      }
+    },
+    "before_query": {
+      "type": "UpdateRecord",
+      "next": "query",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:accounts:local_account_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:accounts:notes@@": "阶段：正在调用巨量官方接口"
+        }
+      }
+    },
+    "query": {
+      "type": "Python",
+      "next": "after_query",
+      "data": {
+        "code": "def main(params: dict):\n    import json\n    import sys\n    import types\n    module = types.ModuleType('oceanengine_cloud_daily')\n    sys.modules[module.__name__] = module\n    try:\n        exec('from __future__ import annotations\\n\\nimport json\\nimport re\\nimport uuid\\nfrom dataclasses import dataclass\\nfrom datetime import date, datetime, timedelta, timezone\\nfrom typing import Any\\nfrom zoneinfo import ZoneInfo\\n\\nclass OceanEngineError(RuntimeError):\\n    pass\\n\\n\\nPROJECT_LIST_PATH = \"/open_api/v3.0/local/project/list/\"\\nPROJECT_REPORT_PATH = \"/open_api/v3.0/local/report/project/get/\"\\nAUDIENCE_REPORT_PATH = \"/open_api/v3.0/local/report/audience/get/\"\\nAWEME_AUTHORIZED_PATH = \"/open_api/v3.0/local/aweme/authorized/get/\"\\n\\nSTANDARD_METRICS = [\\n    \"stat_cost\",\\n    \"show_cnt\",\\n    \"click_cnt\",\\n    \"oto_pay_order_count\",\\n    \"oto_pay_order_amount\",\\n    \"oto_pay_order_roi\",\\n    \"poi_recommend_count\",\\n    \"total_play\",\\n]\\n\\nROI2_METRICS = {\\n    \"LIVE_ROI2\": [\\n        \"live_stat_cost_for_roi2\",\\n        \"live_oto_pay_order_count_for_roi2\",\\n        \"live_oto_pay_order_stat_amount_for_roi2\",\\n        \"live_show_count_for_roi2\",\\n        \"live_watch_count_for_roi2\",\\n        \"live_cost_per_oto_pay_order_for_roi2_new\",\\n    ],\\n    \"POI_ROI2\": [\\n        \"video_stat_cost_for_roi2\",\\n        \"video_oto_pay_order_count_for_roi2\",\\n        \"video_oto_pay_order_stat_amount_for_roi2\",\\n        \"video_oto_pay_order_roi2_new\",\\n        \"video_cost_per_oto_pay_order_for_roi2_new\",\\n    ],\\n}\\n\\nSENSITIVE_KEYS = {\\n    \"appsecret\",\\n    \"secret\",\\n    \"accesstoken\",\\n    \"refreshtoken\",\\n    \"oceanengineaccesstoken\",\\n    \"oceanenginerefreshtoken\",\\n}\\n\\n\\nclass SyncValidationError(ValueError):\\n    pass\\n\\n\\n@dataclass(frozen=True)\\nclass SyncInput:\\n    merchant_id: str\\n    credential_ref: str\\n    local_account_id: int\\n    account_name: str\\n    start_date: date\\n    end_date: date\\n    scope: str\\n    poi_ids: tuple[int, ...]\\n    aweme_ids: tuple[str, ...]\\n\\n    @classmethod\\n    def parse(cls, payload: Any) -> \"SyncInput\":\\n        if not isinstance(payload, dict):\\n            raise SyncValidationError(\"JSON body must be an object\")\\n        if _contains_sensitive_key(payload):\\n            raise SyncValidationError(\"Secrets and OAuth tokens must not be sent to /api/sync\")\\n\\n        merchant_id = _required_text(payload, \"merchant_id\")\\n        credential_ref = _required_text(payload, \"credential_ref\")\\n        account_name = _required_text(payload, \"account_name\")\\n        account_text = _required_text(payload, \"local_account_id\")\\n        if not account_text.isdigit() or int(account_text) <= 0:\\n            raise SyncValidationError(\"local_account_id must be a positive integer\")\\n\\n        start_date = _parse_date(payload.get(\"start_date\"), \"start_date\")\\n        end_date = _parse_date(payload.get(\"end_date\"), \"end_date\")\\n        if end_date < start_date:\\n            raise SyncValidationError(\"end_date must not be earlier than start_date\")\\n        if (end_date - start_date).days >= 31:\\n            raise SyncValidationError(\"date range must contain at most 31 days\")\\n\\n        scope_aliases = {\\n            \"STANDARD\": \"STANDARD\",\\n            \"标准投放\": \"STANDARD\",\\n            \"ROI2\": \"ROI2\",\\n            \"全域投放\": \"ROI2\",\\n            \"BOTH\": \"BOTH\",\\n            \"全部\": \"BOTH\",\\n        }\\n        raw_scope = str(payload.get(\"scope\") or \"BOTH\").strip()\\n        scope = scope_aliases.get(raw_scope.upper(), scope_aliases.get(raw_scope))\\n        if scope is None:\\n            raise SyncValidationError(\"scope must be STANDARD, ROI2, or BOTH\")\\n\\n        return cls(\\n            merchant_id=merchant_id,\\n            credential_ref=credential_ref,\\n            local_account_id=int(account_text),\\n            account_name=account_name,\\n            start_date=start_date,\\n            end_date=end_date,\\n            scope=scope,\\n            poi_ids=tuple(_positive_int_list(payload.get(\"poi_ids\"), \"poi_ids\")),\\n            aweme_ids=tuple(_text_list(payload.get(\"aweme_ids\"), \"aweme_ids\")),\\n        )\\n\\n\\nclass SyncService:\\n    def __init__(self, client: OceanEngineClient, settings: Settings):\\n        self.client = client\\n        self.settings = settings\\n\\n    async def run(self, payload: Any, *, run_id: str | None = None) -> dict[str, Any]:\\n        request = payload if isinstance(payload, SyncInput) else SyncInput.parse(payload)\\n        if self.settings.credential_ref and request.credential_ref != self.settings.credential_ref:\\n            raise SyncValidationError(\"credential_ref is not configured on this service\")\\n\\n        run_id = run_id or str(uuid.uuid4())\\n        sync_time = datetime.now(timezone.utc).isoformat()\\n        warnings = [\\n            \"The report APIs do not provide redemption order count or redemption amount; those fields are null.\"\\n        ]\\n        errors: list[str] = []\\n        standard_rows: list[dict[str, Any]] = []\\n        roi2_rows: list[dict[str, Any]] = []\\n\\n        if request.scope in {\"STANDARD\", \"BOTH\"}:\\n            try:\\n                standard_rows, standard_warnings = await self._standard_rows(\\n                    request, run_id, sync_time\\n                )\\n                warnings.extend(standard_warnings)\\n            except OceanEngineError as exc:\\n                errors.append(f\"STANDARD: {exc}\")\\n\\n        if request.scope in {\"ROI2\", \"BOTH\"}:\\n            roi2_rows, roi2_warnings, roi2_errors = await self._roi2_rows(\\n                request, run_id, sync_time\\n            )\\n            warnings.extend(roi2_warnings)\\n            errors.extend(roi2_errors)\\n\\n        dashboard_rows = [\\n            *(_standard_dashboard_row(row) for row in standard_rows),\\n            *(_roi2_dashboard_row(row) for row in roi2_rows),\\n        ]\\n        if errors and (standard_rows or roi2_rows):\\n            status = \"partial_success\"\\n        elif errors:\\n            status = \"failed\"\\n        else:\\n            status = \"success\"\\n        warnings.extend(errors)\\n        return {\\n            \"run_id\": run_id,\\n            \"status\": status,\\n            \"standard_rows\": standard_rows,\\n            \"roi2_rows\": roi2_rows,\\n            \"dashboard_rows\": dashboard_rows,\\n            \"counts\": {\\n                \"standard\": len(standard_rows),\\n                \"roi2\": len(roi2_rows),\\n                \"dashboard\": len(dashboard_rows),\\n            },\\n            \"warnings\": _deduplicate(warnings),\\n        }\\n\\n    async def _standard_rows(\\n        self, request: SyncInput, run_id: str, sync_time: str\\n    ) -> tuple[list[dict[str, Any]], list[str]]:\\n        warnings: list[str] = []\\n        metadata: dict[str, dict[str, Any]] = {}\\n        try:\\n            projects = await self._fetch_pages(\\n                PROJECT_LIST_PATH,\\n                {\\n                    \"local_account_id\": request.local_account_id,\\n                    \"page_size\": 100,\\n                },\\n                \"project_list\",\\n            )\\n            metadata = {\\n                str(project.get(\"project_id\")): project\\n                for project in projects\\n                if project.get(\"project_id\") is not None\\n            }\\n        except OceanEngineError as exc:\\n            warnings.append(f\"Project metadata could not be loaded: {exc}\")\\n\\n        reports = await self._fetch_pages(\\n            PROJECT_REPORT_PATH,\\n            {\\n                \"local_account_id\": request.local_account_id,\\n                \"time_granularity\": \"TIME_GRANULARITY_DAILY\",\\n                \"start_date\": request.start_date.isoformat(),\\n                \"end_date\": request.end_date.isoformat(),\\n                \"metrics\": STANDARD_METRICS,\\n                \"page_size\": 100,\\n            },\\n            \"project_list\",\\n        )\\n        rows: list[dict[str, Any]] = []\\n        skipped = 0\\n        for report in reports:\\n            project_id = _text_or_none(report.get(\"project_id\"))\\n            stat_date = _date_text_or_none(report.get(\"stat_time_day\"))\\n            if not project_id or not stat_date:\\n                skipped += 1\\n                continue\\n            project = metadata.get(project_id, {})\\n            rows.append(\\n                _standard_row(request, project, report, stat_date, project_id, run_id, sync_time)\\n            )\\n        if skipped:\\n            warnings.append(f\"Skipped {skipped} STANDARD rows without project_id or stat_time_day.\")\\n        return rows, warnings\\n\\n    async def _roi2_rows(\\n        self, request: SyncInput, run_id: str, sync_time: str\\n    ) -> tuple[list[dict[str, Any]], list[str], list[str]]:\\n        rows: list[dict[str, Any]] = []\\n        warnings: list[str] = []\\n        errors: list[str] = []\\n        aweme_targets = {aweme_id: None for aweme_id in request.aweme_ids}\\n        if not aweme_targets:\\n            try:\\n                aweme_targets = await self._discover_awemes(request.local_account_id)\\n            except OceanEngineError as exc:\\n                errors.append(f\"LIVE_ROI2 authorized aweme discovery: {exc}\")\\n            if not aweme_targets and not errors:\\n                warnings.append(\\n                    \"LIVE_ROI2 was skipped because the account has no authorized eligible aweme_id.\"\\n                )\\n\\n        current = request.start_date\\n        while current <= request.end_date:\\n            poi_targets: tuple[int | None, ...] = request.poi_ids or (None,)\\n            for poi_id in poi_targets:\\n                try:\\n                    row = await self._one_roi2_row(\\n                        request,\\n                        current,\\n                        \"POI_ROI2\",\\n                        poi_id=poi_id,\\n                        aweme_id=None,\\n                        run_id=run_id,\\n                        sync_time=sync_time,\\n                    )\\n                    if row:\\n                        rows.append(row)\\n                except OceanEngineError as exc:\\n                    errors.append(f\"POI_ROI2 {current.isoformat()} {poi_id or \\'account\\'}: {exc}\")\\n            for aweme_id, aweme_name in aweme_targets.items():\\n                try:\\n                    row = await self._one_roi2_row(\\n                        request,\\n                        current,\\n                        \"LIVE_ROI2\",\\n                        poi_id=None,\\n                        aweme_id=aweme_id,\\n                        aweme_name=aweme_name,\\n                        run_id=run_id,\\n                        sync_time=sync_time,\\n                    )\\n                    if row:\\n                        rows.append(row)\\n                except OceanEngineError as exc:\\n                    errors.append(f\"LIVE_ROI2 {current.isoformat()} {aweme_id}: {exc}\")\\n            current += timedelta(days=1)\\n        return rows, warnings, errors\\n\\n    async def _discover_awemes(self, local_account_id: int) -> dict[str, str | None]:\\n        candidates = await self._fetch_pages(\\n            AWEME_AUTHORIZED_PATH,\\n            {\\n                \"local_account_id\": local_account_id,\\n                \"marketing_goal\": \"LIVE\",\\n                \"page_size\": 100,\\n            },\\n            \"aweme_id_list\",\\n        )\\n        result: dict[str, str | None] = {}\\n        for item in candidates:\\n            aweme_id = _text_or_none(item.get(\"aweme_id\"))\\n            if not aweme_id:\\n                continue\\n            has_roi2 = item.get(\"aweme_has_uni_prom\")\\n            can_create = item.get(\"can_create_roi2_ad\")\\n            if has_roi2 is False and can_create is False:\\n                continue\\n            result[aweme_id] = _text_or_none(item.get(\"aweme_name\"))\\n        return result\\n\\n    async def _one_roi2_row(\\n        self,\\n        request: SyncInput,\\n        stat_date: date,\\n        roi2_type: str,\\n        *,\\n        poi_id: int | None,\\n        aweme_id: str | None,\\n        aweme_name: str | None = None,\\n        run_id: str,\\n        sync_time: str,\\n    ) -> dict[str, Any] | None:\\n        fields = ROI2_METRICS[roi2_type]\\n        filtering: dict[str, Any] = {\"roi2_type\": roi2_type}\\n        if poi_id is not None:\\n            filtering[\"poi_ids\"] = [poi_id]\\n        if aweme_id is not None:\\n            filtering[\"aweme_id\"] = aweme_id\\n        audience_rows = await self._fetch_pages(\\n            AUDIENCE_REPORT_PATH,\\n            {\\n                \"local_account_id\": request.local_account_id,\\n                \"start_date\": stat_date.isoformat(),\\n                \"end_date\": stat_date.isoformat(),\\n                \"audience_dimension\": \"GENDER\",\\n                \"data_dimension\": \"ROI2_PROMOTION\",\\n                \"fields\": fields,\\n                \"order_type\": \"DESC\",\\n                \"order_field\": fields[0],\\n                \"filtering\": filtering,\\n                \"page_size\": 100,\\n            },\\n            \"list\",\\n        )\\n        if not audience_rows:\\n            return None\\n        gender_rows = [\\n            row for row in audience_rows if row.get(\"gender\") in {\"FEMALE\", \"MALE\", \"NONE\"}\\n        ]\\n        slice_rows = gender_rows or audience_rows\\n        totals = {}\\n        for metric in fields:\\n            values = [_number(_roi2_metric(row, metric)) for row in slice_rows]\\n            totals[metric] = sum(v for v in values if v is not None) if any(v is not None for v in values) else None\\n        if roi2_type == \"LIVE_ROI2\":\\n            cost = totals[\"live_stat_cost_for_roi2\"]\\n            orders = totals[\"live_oto_pay_order_count_for_roi2\"]\\n            amount = totals[\"live_oto_pay_order_stat_amount_for_roi2\"]\\n            show = totals[\"live_show_count_for_roi2\"]\\n            watch = totals[\"live_watch_count_for_roi2\"]\\n            grain_code = \"AWEME\"\\n            grain = \"抖音号\"\\n            object_id = aweme_id or \"\"\\n        else:\\n            cost = totals[\"video_stat_cost_for_roi2\"]\\n            orders = totals[\"video_oto_pay_order_count_for_roi2\"]\\n            amount = totals[\"video_oto_pay_order_stat_amount_for_roi2\"]\\n            show = None\\n            watch = None\\n            grain_code = \"POI\" if poi_id is not None else \"ACCOUNT\"\\n            grain = \"门店\" if poi_id is not None else \"账户汇总\"\\n            object_id = str(poi_id) if poi_id is not None else str(request.local_account_id)\\n        object_name = (\\n            aweme_name or aweme_id\\n            if roi2_type == \"LIVE_ROI2\"\\n            else str(poi_id) if poi_id is not None else request.account_name\\n        )\\n        source_key = \"|\".join(\\n            [\\n                request.merchant_id,\\n                str(request.local_account_id),\\n                \"ROI2\",\\n                stat_date.isoformat(),\\n                roi2_type,\\n                grain_code,\\n                object_id,\\n            ]\\n        )\\n        return {\\n            \"data_key\": source_key,\\n            \"stat_date\": stat_date.isoformat(),\\n            \"merchant_id\": request.merchant_id,\\n            \"local_account_id\": str(request.local_account_id),\\n            \"account_name\": request.account_name,\\n            \"roi2_type\": \"直播全域\" if roi2_type == \"LIVE_ROI2\" else \"门店全域\",\\n            \"data_grain\": grain,\\n            \"object_id\": object_id,\\n            \"object_name\": object_name,\\n            \"backend_plan_id\": None,\\n            \"backend_plan_name\": None,\\n            \"poi_id\": str(poi_id) if poi_id is not None else None,\\n            \"poi_name\": None,\\n            \"aweme_id\": aweme_id,\\n            \"aweme_name\": aweme_name,\\n            \"cost\": cost,\\n            \"show_count\": _whole_number(show),\\n            \"watch_count\": _whole_number(watch),\\n            \"order_count\": _whole_number(orders),\\n            \"order_amount\": amount,\\n            \"pay_roi\": amount / cost if cost and amount is not None else None,\\n            \"cost_per_order\": cost / orders if orders and cost is not None else None,\\n            \"redemption_order_count\": None,\\n            \"redemption_amount\": None,\\n            \"metric_availability\": \"部分字段可用\",\\n            \"run_id\": run_id,\\n            \"sync_time\": sync_time,\\n            \"source\": \"巨量引擎本地推全域投放受众报表\",\\n            \"scope_note\": (\\n                \"全域接口不支持按项目ID筛选；指标按性别受众切片（女、男、未知）求和，\"\\n                \"并保留接口真实的账户、门店或抖音号粒度。\"\\n            ),\\n            \"raw_json\": _safe_json({\"filtering\": filtering, \"rows\": audience_rows}),\\n        }\\n\\n    async def _fetch_pages(\\n        self, path: str, params: dict[str, Any], list_key: str\\n    ) -> list[dict[str, Any]]:\\n        rows: list[dict[str, Any]] = []\\n        page = 1\\n        total_page = 1\\n        while page <= total_page:\\n            body = await self.client.report(path, {**params, \"page\": page})\\n            data = body.get(\"data\") or {}\\n            page_rows = data.get(list_key)\\n            if not isinstance(page_rows, list) and list_key != \"list\":\\n                page_rows = data.get(\"list\")\\n            if isinstance(page_rows, list):\\n                rows.extend(row for row in page_rows if isinstance(row, dict))\\n            page_info = data.get(\"page_info\") or {}\\n            if page == 1:\\n                total_page = max(1, min(int(page_info.get(\"total_page\") or 1), 1000))\\n            page += 1\\n        return rows\\n\\n\\ndef _standard_row(\\n    request: SyncInput,\\n    project: dict[str, Any],\\n    report: dict[str, Any],\\n    stat_date: str,\\n    project_id: str,\\n    run_id: str,\\n    sync_time: str,\\n) -> dict[str, Any]:\\n    combined = {**project, **report}\\n    poi_info = combined.get(\"poi_info\") if isinstance(combined.get(\"poi_info\"), dict) else {}\\n    marketing_goal = _text_or_none(combined.get(\"marketing_goal\"))\\n    delivery_scene = _text_or_none(combined.get(\"local_delivery_scene\"))\\n    promotion_type = _promotion_type(delivery_scene, marketing_goal)\\n    data_key = \"|\".join(\\n        [request.merchant_id, str(request.local_account_id), \"STANDARD\", stat_date, project_id]\\n    )\\n    return {\\n        \"data_key\": data_key,\\n        \"stat_date\": stat_date,\\n        \"merchant_id\": request.merchant_id,\\n        \"local_account_id\": str(request.local_account_id),\\n        \"account_name\": request.account_name,\\n        \"project_id\": project_id,\\n        \"project_name\": _text_or_none(combined.get(\"project_name\") or combined.get(\"name\")),\\n        \"promotion_type\": promotion_type,\\n        \"marketing_goal_raw\": marketing_goal,\\n        \"local_delivery_scene_raw\": delivery_scene,\\n        \"project_status\": _text_or_none(combined.get(\"project_status_first\")),\\n        \"project_create_time\": _text_or_none(combined.get(\"project_create_time\")),\\n        \"delivery_start_date\": _date_text_or_none(combined.get(\"start_time\")),\\n        \"delivery_end_date\": _date_text_or_none(combined.get(\"end_time\")),\\n        \"poi_id\": _text_or_none(poi_info.get(\"poi_id\")),\\n        \"poi_name\": _text_or_none(poi_info.get(\"poi_name\")),\\n        \"aweme_id\": _text_or_none(combined.get(\"aweme_id\")),\\n        \"budget\": _number(combined.get(\"project_budget\")),\\n        \"bid\": _number(combined.get(\"project_bid\")),\\n        \"cost\": _number(report.get(\"stat_cost\")),\\n        \"show_count\": _whole_number(report.get(\"show_cnt\")),\\n        \"click_count\": _whole_number(report.get(\"click_cnt\")),\\n        \"order_count\": _whole_number(report.get(\"oto_pay_order_count\")),\\n        \"order_amount\": _number(report.get(\"oto_pay_order_amount\")),\\n        \"pay_roi\": _number(report.get(\"oto_pay_order_roi\")),\\n        \"redemption_order_count\": None,\\n        \"redemption_amount\": None,\\n        \"poi_recommend_count\": _whole_number(report.get(\"poi_recommend_count\")),\\n        \"total_play\": _whole_number(report.get(\"total_play\")),\\n        \"run_id\": run_id,\\n        \"sync_time\": sync_time,\\n        \"source\": \"巨量引擎本地推项目日报表\",\\n        \"raw_json\": _safe_json({\"project\": project, \"report\": report}),\\n    }\\n\\n\\ndef _standard_dashboard_row(row: dict[str, Any]) -> dict[str, Any]:\\n    source_key = row[\"data_key\"]\\n    return {\\n        \"data_key\": f\"DASHBOARD|{source_key}\",\\n        \"stat_date\": row[\"stat_date\"],\\n        \"merchant_id\": row[\"merchant_id\"],\\n        \"local_account_id\": row[\"local_account_id\"],\\n        \"account_name\": row[\"account_name\"],\\n        \"data_type\": \"标准投放\",\\n        \"subtype\": row[\"promotion_type\"],\\n        \"object_type\": \"项目\",\\n        \"object_id\": row[\"project_id\"],\\n        \"object_name\": row[\"project_name\"],\\n        \"cost\": row[\"cost\"],\\n        \"show_count\": row[\"show_count\"],\\n        \"click_count\": row[\"click_count\"],\\n        \"order_count\": row[\"order_count\"],\\n        \"order_amount\": row[\"order_amount\"],\\n        \"pay_roi\": row[\"pay_roi\"],\\n        \"redemption_order_count\": None,\\n        \"redemption_amount\": None,\\n        \"source_table\": \"标准投放日明细\",\\n        \"source_key\": source_key,\\n        \"run_id\": row[\"run_id\"],\\n        \"sync_time\": row[\"sync_time\"],\\n    }\\n\\n\\ndef _roi2_dashboard_row(row: dict[str, Any]) -> dict[str, Any]:\\n    source_key = row[\"data_key\"]\\n    return {\\n        \"data_key\": f\"DASHBOARD|{source_key}\",\\n        \"stat_date\": row[\"stat_date\"],\\n        \"merchant_id\": row[\"merchant_id\"],\\n        \"local_account_id\": row[\"local_account_id\"],\\n        \"account_name\": row[\"account_name\"],\\n        \"data_type\": \"全域投放\",\\n        \"subtype\": row[\"roi2_type\"],\\n        \"object_type\": row[\"data_grain\"],\\n        \"object_id\": row[\"object_id\"],\\n        \"object_name\": row[\"object_name\"],\\n        \"cost\": row[\"cost\"],\\n        \"show_count\": row[\"show_count\"],\\n        \"click_count\": None,\\n        \"order_count\": row[\"order_count\"],\\n        \"order_amount\": row[\"order_amount\"],\\n        \"pay_roi\": row[\"pay_roi\"],\\n        \"redemption_order_count\": None,\\n        \"redemption_amount\": None,\\n        \"source_table\": \"全域投放日明细\",\\n        \"source_key\": source_key,\\n        \"run_id\": row[\"run_id\"],\\n        \"sync_time\": row[\"sync_time\"],\\n    }\\n\\n\\ndef _promotion_type(delivery_scene: str | None, marketing_goal: str | None) -> str:\\n    if delivery_scene not in {\"PRODUCT_PAY\", \"PURCHASE\"}:\\n        return \"标准推广\"\\n    return \"直播权益\" if marketing_goal == \"LIVE\" else \"短视频/图文权益\"\\n\\n\\ndef _required_text(payload: dict[str, Any], key: str) -> str:\\n    value = payload.get(key)\\n    if value is None or isinstance(value, (dict, list, bool)):\\n        raise SyncValidationError(f\"{key} is required\")\\n    text = str(value).strip()\\n    if not text:\\n        raise SyncValidationError(f\"{key} is required\")\\n    return text\\n\\n\\ndef _parse_date(value: Any, key: str) -> date:\\n    if isinstance(value, dict):\\n        value = value.get(\"timestamp\", value.get(\"value\"))\\n    if isinstance(value, (int, float)) or (isinstance(value, str) and value.strip().isdigit()):\\n        number = float(value)\\n        if number > 10_000_000_000:\\n            number /= 1000\\n        try:\\n            return datetime.fromtimestamp(number, tz=ZoneInfo(\"Asia/Shanghai\")).date()\\n        except (OverflowError, OSError, ValueError) as exc:\\n            raise SyncValidationError(f\"{key} is not a valid timestamp\") from exc\\n    if not isinstance(value, str) or not value.strip():\\n        raise SyncValidationError(f\"{key} is required\")\\n    text = value.strip()\\n    try:\\n        if len(text) == 10:\\n            return date.fromisoformat(text)\\n        parsed = datetime.fromisoformat(text.replace(\"Z\", \"+00:00\"))\\n        if parsed.tzinfo is not None:\\n            parsed = parsed.astimezone(ZoneInfo(\"Asia/Shanghai\"))\\n        return parsed.date()\\n    except ValueError as exc:\\n        raise SyncValidationError(f\"{key} must be a date, ISO datetime, or Unix timestamp\") from exc\\n\\n\\ndef _positive_int_list(value: Any, key: str) -> list[int]:\\n    if value in (None, \"\", []):\\n        return []\\n    if isinstance(value, str):\\n        value = [item for item in re.split(r\"[,，\\\\s]+\", value) if item]\\n    if not isinstance(value, list):\\n        raise SyncValidationError(f\"{key} must be a list or comma-separated string\")\\n    result: list[int] = []\\n    for item in value:\\n        text = str(item).strip()\\n        if not text.isdigit() or int(text) <= 0:\\n            raise SyncValidationError(f\"{key} must contain positive integer IDs\")\\n        number = int(text)\\n        if number not in result:\\n            result.append(number)\\n    return result\\n\\n\\ndef _text_list(value: Any, key: str) -> list[str]:\\n    if value in (None, \"\", []):\\n        return []\\n    if isinstance(value, str):\\n        value = [item for item in re.split(r\"[,，\\\\s]+\", value) if item]\\n    if not isinstance(value, list):\\n        raise SyncValidationError(f\"{key} must be a list or comma-separated string\")\\n    result: list[str] = []\\n    for item in value:\\n        text = str(item).strip()\\n        if not text:\\n            raise SyncValidationError(f\"{key} must not contain empty IDs\")\\n        if text not in result:\\n            result.append(text)\\n    return result\\n\\n\\ndef _number(value: Any) -> float | int | None:\\n    if value is None or value == \"\" or value == \"--\" or isinstance(value, bool):\\n        return None\\n    try:\\n        number = float(value)\\n    except (TypeError, ValueError):\\n        return None\\n    return int(number) if number.is_integer() else number\\n\\n\\ndef _whole_number(value: Any) -> int | None:\\n    number = _number(value)\\n    return int(number) if number is not None else None\\n\\n\\ndef _text_or_none(value: Any) -> str | None:\\n    if value is None or value == \"\":\\n        return None\\n    return str(value)\\n\\n\\ndef _date_text_or_none(value: Any) -> str | None:\\n    if value is None or value == \"\":\\n        return None\\n    text = str(value)\\n    return text[:10] if len(text) >= 10 else text\\n\\n\\ndef _safe_json(value: Any) -> str:\\n    def sanitize(item: Any) -> Any:\\n        if isinstance(item, dict):\\n            return {\\n                key: sanitize(child)\\n                for key, child in item.items()\\n                if re.sub(r\"[^a-z0-9]\", \"\", str(key).lower()) not in SENSITIVE_KEYS\\n            }\\n        if isinstance(item, list):\\n            return [sanitize(child) for child in item]\\n        return item\\n\\n    return json.dumps(sanitize(value), ensure_ascii=False, separators=(\",\", \":\"))\\n\\n\\ndef _roi2_metric(row: dict[str, Any], metric: str) -> Any:\\n    if metric in row:\\n        return row.get(metric)\\n    nested = row.get(\"fields\")\\n    return nested.get(metric) if isinstance(nested, dict) else None\\n\\n\\ndef _contains_sensitive_key(value: Any) -> bool:\\n    if isinstance(value, dict):\\n        return any(\\n            re.sub(r\"[^a-z0-9]\", \"\", str(key).lower()) in SENSITIVE_KEYS\\n            or _contains_sensitive_key(child)\\n            for key, child in value.items()\\n        )\\n    if isinstance(value, list):\\n        return any(_contains_sensitive_key(child) for child in value)\\n    return False\\n\\n\\ndef _deduplicate(items: list[str]) -> list[str]:\\n    return list(dict.fromkeys(item for item in items if item))\\n\\n\\nPROJECT_METRIC_LABELS = {\\'attribution_clue_confirm\\': \\'确认意向数（计费时间）\\', \\'attribution_clue_confirm_cost\\': \\'确认意向成本（元，计费时间）\\', \\'attribution_clue_high_intention\\': \\'预付定金数（计费时间）\\', \\'attribution_clue_high_intention_cost\\': \\'预付定金成本（元，计费时间）\\', \\'attribution_clue_message_cnt\\': \\'私信留资数（计费时间）\\', \\'attribution_clue_pay_order_cnt\\': \\'团购线索数（计费时间）\\', \\'attribution_conversion_class_cost\\': \\'正价课购买成本（元，计费时间）\\', \\'attribution_conversion_class_count\\': \\'正价课购买数（计费时间）\\', \\'attribution_conversion_rate\\': \\'转化率（计费时间）\\', \\'attribution_convert_cnt\\': \\'转化数（计费时间）\\', \\'attribution_convert_cost\\': \\'转化成本（元，计费时间）\\', \\'attribution_form_cnt\\': \\'表单提交数（计费时间）\\', \\'attribution_intention_form_cnt\\': \\'意向表单数（计费时间）\\', \\'attribution_intention_message_clue_cnt\\': \\'意向咨询数（计费时间）\\', \\'attribution_intention_message_clue_cost\\': \\'私信意向成本（元，计费时间）\\', \\'attribution_intention_phone_cnt\\': \\'意向话单数（计费时间）\\', \\'attribution_message_action_cnt\\': \\'私信咨询数（计费时间）\\', \\'attribution_phone_confirm_cnt\\': \\'电话拨打数（计费时间）\\', \\'attribution_phone_connect_cnt\\': \\'电话接通数（计费时间）\\', \\'click_cnt\\': \\'点击次数\\', \\'clue_message_count\\': \\'私信留资数\\', \\'clue_pay_order_cnt\\': \\'团购线索数\\', \\'conversion_cost\\': \\'转化成本（元）\\', \\'conversion_rate\\': \\'转化率\\', \\'convert_cnt\\': \\'转化数\\', \\'cost_per_video_oto_pay_order_7d\\': \\'长效支付订单成本（元）\\', \\'cpc_platform\\': \\'点击均价（元）\\', \\'cpm_platform\\': \\'平均千次展示费用（元）\\', \\'ctr\\': \\'点击率\\', \\'dy_collect\\': \\'视频收藏次数\\', \\'dy_comment\\': \\'视频评论次数\\', \\'dy_follow\\': \\'新增粉丝数\\', \\'dy_home_visited\\': \\'主页访问量\\', \\'dy_like\\': \\'视频点赞次数\\', \\'dy_like_rate\\': \\'视频点赞率\\', \\'dy_share\\': \\'视频分享次数\\', \\'form_cnt\\': \\'表单提交数\\', \\'intention_form_cnt\\': \\'意向表单数\\', \\'intention_message_clue_cnt\\': \\'意向咨询数\\', \\'intention_phone_cnt\\': \\'意向话单数\\', \\'live_groupon_product_click_count\\': \\'直播间商品点击次数\\', \\'live_oto_pay_order_count\\': \\'直播间成交订单数\\', \\'live_oto_pay_order_roi\\': \\'直播间支付ROI\\', \\'live_oto_pay_order_stat_amount\\': \\'直播间成交金额（元）\\', \\'live_watch_one_minute_count\\': \\'直播间超1分钟停留次数\\', \\'luban_live_comment_cnt\\': \\'直播间评论次数\\', \\'luban_live_enter_cnt\\': \\'直播间观看次数\\', \\'luban_live_share_cnt\\': \\'直播间分享次数\\', \\'message_action_cnt\\': \\'私信咨询数\\', \\'oto_pay_order_amount\\': \\'总成交金额（元）\\', \\'oto_pay_order_count\\': \\'总成交订单数\\', \\'oto_pay_order_roi\\': \\'总支付ROI\\', \\'phone_confirm_cnt\\': \\'电话拨打数\\', \\'phone_connect_cnt\\': \\'电话接通数\\', \\'play_25_feed_break\\': \\'视频25%进度播放次数\\', \\'play_50_feed_break\\': \\'视频50%进度播放次数\\', \\'play_75_feed_break\\': \\'视频75%进度播放次数\\', \\'play_duration_3s\\': \\'视频3秒播放次数\\', \\'play_duration_5s\\': \\'视频5秒播放次数\\', \\'play_duration_5s_show_cnt_rate\\': \\'视频5秒播放率\\', \\'play_over\\': \\'视频播放完成次数\\', \\'play_over_rate\\': \\'视频完播率\\', \\'poi_recommend_count\\': \\'浏览商户人数\\', \\'show_cnt\\': \\'展示次数\\', \\'stat_cost\\': \\'消耗（元）\\', \\'total_play\\': \\'视频播放次数\\', \\'video_oto_pay_order_count\\': \\'短视频成交订单数\\', \\'video_oto_pay_order_count_7d\\': \\'长效支付订单数\\', \\'video_oto_pay_order_roi\\': \\'短视频支付ROI\\', \\'video_oto_pay_order_roi_7d\\': \\'长效支付ROI\\', \\'video_oto_pay_order_stat_amount\\': \\'短视频成交金额（元）\\', \\'video_oto_pay_order_stat_amount_7d\\': \\'长效支付订单金额（元）\\'}\\n# Metric labels are prepended by the compiler from project_metric_labels.json.\\nSTANDARD_METRICS = list(PROJECT_METRIC_LABELS)\\n\\nPROJECT_ENUM_ZH = {\\n    \"LIVE\": \"直播\", \"VIDEO_IMAGE\": \"短视频/图文\",\\n    \"CONTENT_HEAT\": \"内容加热\", \"PRODUCT_PAY\": \"团购成交\",\\n    \"POI_CUSTOMER\": \"门店引流\", \"CLUE\": \"线索收集\",\\n    \"PROJECT_STATUS_ENABLE\": \"启用中\", \"PROJECT_STATUS_DONE\": \"已完成\",\\n    \"PROJECT_STATUS_DISABLE\": \"未投放\", \"PROJECT_STATUS_DELETE\": \"已删除\",\\n    \"GENERAL\": \"通投\", \"SEARCHING\": \"搜索\", \"SMART\": \"智能出价\", \"MANUAL\": \"手动出价\",\\n    \"BUDGET_MODE_DAY\": \"日预算\", \"BUDGET_MODE_INFINITE\": \"不限预算\",\\n    \"POI\": \"门店\", \"PRODUCT\": \"商品\", \"PART\": \"部分门店\", \"ALL\": \"全部门店\",\\n    \"LIVE_ENGAGEMENT\": \"直播间互动\", \"LIVE_ENTER\": \"进入直播间\",\\n    \"VIDEO_PLAY\": \"视频播放\", \"FOLLOW\": \"新增粉丝\", \"POI_RECOMMEND\": \"门店浏览\",\\n}\\n\\n\\ndef chinese(value):\\n    if value is None or value == \"\":\\n        return None\\n    return PROJECT_ENUM_ZH.get(value, \"未识别（\" + str(value) + \"）\")\\n\\n\\ndef enrich_standard(row):\\n    raw = json.loads(row[\"raw_json\"])\\n    project, report = raw[\"project\"], raw[\"report\"]\\n    row[\"marketing_goal_raw\"] = chinese(project.get(\"marketing_goal\"))\\n    row[\"local_delivery_scene_raw\"] = chinese(project.get(\"local_delivery_scene\"))\\n    row[\"project_status\"] = chinese(project.get(\"project_status_first\"))\\n    for metric in STANDARD_METRICS:\\n        row[\"metric_\" + metric] = _number(report.get(metric))\\n    for key in (\"ad_type\", \"bid_type\", \"delivery_goal\", \"project_budget_mode\", \"external_action\"):\\n        row[\"meta_\" + key] = chinese(project.get(key))\\n    row[\"meta_project_modify_time\"] = project.get(\"project_modify_time\")\\n    row[\"meta_opt_status\"] = project.get(\"opt_status\")\\n    poi, product = project.get(\"poi_info\") or {}, project.get(\"product_info\") or {}\\n    row[\"meta_poi_scope\"] = chinese(poi.get(\"all_poi_mode\"))\\n    for key in (\"product_id\", \"product_name\", \"product_image_url\"):\\n        row[\"meta_\" + key] = _text_or_none(product.get(key))\\n    return row\\n\\n\\ndef single_merchant_keys(result):\\n    # A copied base is an isolation boundary; no user-maintained merchant key is needed.\\n    for kind in (\"standard\", \"roi2\"):\\n        for row in result[kind + \"_rows\"]:\\n            row[\"data_key\"] = row[\"data_key\"].split(\"|\", 1)[1]\\n    for row in result[\"dashboard_rows\"]:\\n        row[\"source_key\"] = row[\"source_key\"].split(\"|\", 1)[1]\\n        row[\"data_key\"] = \"DASHBOARD|\" + row[\"source_key\"]\\n    return result\\n\\n# The build script prepends the existing tested sync module with a stdlib HTTP adapter.\\ndef main(params: dict):\\n    import asyncio\\n    import base64\\n    import zlib\\n    import time\\n    import urllib.parse\\n    import urllib.request\\n    from types import SimpleNamespace\\n\\n    class CloudClient:\\n        def __init__(self):\\n            self.lock = asyncio.Lock()\\n            self.last_request = 0\\n\\n        async def report(self, path, query):\\n            encoded = {k: json.dumps(v, ensure_ascii=False) if isinstance(v, (list, dict)) else v\\n                       for k, v in query.items() if v is not None}\\n            request = urllib.request.Request(\\n                \"https://api.oceanengine.com\" + path + \"?\" + urllib.parse.urlencode(encoded),\\n                headers={\"Access-Token\": params[\"access_token\"]})\\n\\n            def get():\\n                for attempt in range(4):\\n                    try:\\n                        with urllib.request.urlopen(request, timeout=20) as response:\\n                            body = json.loads(response.read())\\n                    except Exception as exc:\\n                        raise OceanEngineError(\"官方接口请求失败：\" + type(exc).__name__)\\n                    # Bulk queries can meet shared application limits even when paced.\\n                    # Retry only the explicit read-only rate-limit response, at most 3 times.\\n                    if body.get(\"code\") == 40100 and attempt < 3:\\n                        time.sleep(2 ** (attempt + 1))\\n                        continue\\n                    break\\n                if body.get(\"code\") != 0:\\n                    message = str(body.get(\"message\") or \"\").replace(params[\"access_token\"], \"[已隐藏]\")\\n                    raise OceanEngineError(\"官方接口错误码：\" + str(body.get(\"code\")) + \"；\" + message[:250])\\n                if int((body.get(\"data\", {}).get(\"page_info\") or {}).get(\"total_page\") or 1) > 1000:\\n                    raise OceanEngineError(\"分页超过1000页；已停止，未静默截断\")\\n                return body\\n            async with self.lock:\\n                await asyncio.sleep(max(0, 1.1 - (time.monotonic() - self.last_request)))\\n                self.last_request = time.monotonic()\\n                return await asyncio.to_thread(get)\\n\\n    class CloudSync(SyncService):\\n        async def _standard_rows(self, request, run_id, sync_time):\\n            rows, warnings = await super()._standard_rows(request, run_id, sync_time)\\n            return [enrich_standard(row) for row in rows], warnings\\n\\n        async def _roi2_rows(self, request, run_id, sync_time):\\n            targets = {x: None for x in request.aweme_ids}\\n            errors, rows = [], []\\n            if not targets:\\n                try:\\n                    targets = await self._discover_awemes(request.local_account_id)\\n                except OceanEngineError as exc:\\n                    errors.append(\"直播全域账户发现失败：\" + str(exc))\\n            semaphore = asyncio.Semaphore(4)\\n\\n            async def one(kind, poi_id=None, aweme_id=None, aweme_name=None):\\n                async with semaphore:\\n                    try:\\n                        row = await self._one_roi2_row(request, request.start_date, kind,\\n                            poi_id=poi_id, aweme_id=aweme_id, aweme_name=aweme_name,\\n                            run_id=run_id, sync_time=sync_time)\\n                        if row:\\n                            rows.append(row)\\n                    except OceanEngineError as exc:\\n                        errors.append(kind + \" \" + str(poi_id or aweme_id or \"账户\") + \"：\" + str(exc))\\n            await asyncio.gather(\\n                *(one(\"POI_ROI2\", poi_id=x) for x in (request.poi_ids or (None,))),\\n                *(one(\"LIVE_ROI2\", aweme_id=x, aweme_name=y) for x, y in targets.items()))\\n            return rows, [], errors\\n\\n    run_id = params[\"batch_id\"] + \"|\" + params[\"day\"]\\n    output = {\"run_id\": run_id, \"status\": \"失败\", \"error\": \"\", \"standard\": 0, \"roi2\": 0, \"jobs\": [],\\n              \"standard_batches\": [], \"roi2_batches\": [], \"dashboard_batches\": [],\\n              \"finished_at\": int(time.time() * 1000)}\\n    try:\\n        request = SyncInput.parse({\\n            \"merchant_id\": params[\"merchant_id\"], \"credential_ref\": \"native-cloud\",\\n            \"local_account_id\": params[\"local_account_id\"], \"account_name\": params[\"account_name\"],\\n            \"start_date\": params[\"day\"], \"end_date\": params[\"day\"], \"scope\": params[\"scope\"],\\n            \"poi_ids\": params.get(\"poi_ids\") or \"\", \"aweme_ids\": params.get(\"aweme_ids\") or \"\"})\\n        result = single_merchant_keys(asyncio.run(CloudSync(CloudClient(), SimpleNamespace(credential_ref=\"native-cloud\")).run(request, run_id=run_id)))\\n        output[\"status\"] = {\"success\": \"成功\", \"partial_success\": \"部分成功\", \"failed\": \"失败\"}[result[\"status\"]]\\n        # Keep completeness errors visible; do not present missing project metadata as verified classification.\\n        issues = [w for w in result[\"warnings\"] if not w.startswith(\"The report APIs\")]\\n        if issues and output[\"status\"] == \"成功\":\\n            output[\"status\"] = \"部分成功\"\\n        output[\"error\"] = \"；\".join(issues)[:3000]\\n        for kind in (\"standard\", \"roi2\", \"dashboard\"):\\n            rows = result[kind + \"_rows\"]\\n            if len(rows) > 10000:\\n                raise ValueError(\"单日数据超过10000条，请缩小查询范围；未静默截断\")\\n            output[kind + \"_batches\"] = [{\"rows\": rows[i:i+100]} for i in range(0, len(rows), 100)]\\n        output[\"standard\"] = result[\"counts\"][\"standard\"]\\n        output[\"roi2\"] = result[\"counts\"][\"roi2\"]\\n    except Exception as exc:\\n        output.update(status=\"失败\", error=type(exc).__name__ + \"：\" + str(exc)[:500],\\n                      standard_batches=[], roi2_batches=[], dashboard_batches=[], standard=0, roi2=0)\\n    output[\"finished_at\"] = int(time.time() * 1000)\\n    # Small text payloads keep native record writes below per-cell size limits.\\n    def packed(rows):\\n        return \"b64z:\" + base64.b64encode(zlib.compress(json.dumps(rows, ensure_ascii=False).encode())).decode()\\n    for kind in (\"standard\", \"roi2\", \"dashboard\"):\\n        batches, chunk = [], []\\n        for batch in output[kind + \"_batches\"]:\\n            for row in batch[\"rows\"]:\\n                if len(packed([row])) > 7300:\\n                    raise ValueError(\"单条完整记录超过云端写入阈值，本日未写入；需拆分原始字段后重试\")\\n                if chunk and (len(chunk) >= 100 or len(packed(chunk + [row])) > 7300):\\n                    batches.append(chunk)\\n                    chunk = []\\n                chunk.append(row)\\n        batches.append(chunk)\\n        for index, rows in enumerate(batches):\\n            payload = packed(rows)\\n            output[\"jobs\"].append({\"kind\": kind, \"payload\": payload,\\n                \"run_id\": run_id + \"|\" + kind + \"|\" + str(index), \"group\": params[\"day\"] + \":\" + kind,\\n                \"read_code\": \"\" if output[\"status\"] == \"成功\" else \"API_FAILED\" if output[\"status\"] == \"失败\" else \"API_PARTIAL\",\\n                \"standard\": len(rows) if kind == \"standard\" else 0, \"roi2\": len(rows) if kind == \"roi2\" else 0})\\n    if len(output[\"jobs\"]) > 500:\\n        output[\"error\"] = \"单日写入任务超过钉钉500条循环限制，请缩小门店或抖音号范围\"\\n        output[\"jobs\"] = [{\"kind\": k, \"payload\": \"b64:W10=\", \"run_id\": run_id + \"|\" + k + \"|LIMIT\",\\n            \"group\": params[\"day\"] + \":\" + k, \"read_code\": \"API_FAILED\", \"standard\": 0, \"roi2\": 0}\\n            for k in (\"standard\", \"roi2\", \"dashboard\")]\\n    output[\"jobs\"] = [json.dumps(job, ensure_ascii=False) for job in output[\"jobs\"]]\\n    for key in (\"standard_batches\", \"roi2_batches\", \"dashboard_batches\"):\\n        output.pop(key, None)\\n    return output\\n', module.__dict__)\n        return module.main(params)\n    except Exception as exc:\n        error = '云端执行失败：' + type(exc).__name__ + '：' + str(exc)[:300]\n        jobs = [json.dumps({'kind': kind, 'payload': 'b64:W10=', 'run_id': params['batch_id'] + '|' + params['day'] + '|' + kind + '|ERROR',\n            'group': params['day'] + ':' + kind, 'read_code': 'API_FAILED', 'standard': 0, 'roi2': 0})\n            for kind in ('standard', 'roi2', 'dashboard')]\n        return {'error': error, 'jobs': jobs}\n",
+        "params": [
+          {
+            "name": "local_account_id",
+            "type": "string",
+            "value": {
+              "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+            }
+          },
+          {
+            "name": "account_name",
+            "type": "string",
+            "value": {
+              "ref": "$.account.item.@@FIELD:accounts:account_name@@"
+            }
+          },
+          {
+            "name": "scope",
+            "type": "string",
+            "value": "全部"
+          },
+          {
+            "name": "merchant_id",
+            "type": "string",
+            "value": "LOCAL"
+          },
+          {
+            "name": "poi_ids",
+            "type": "string",
+            "value": ""
+          },
+          {
+            "name": "aweme_ids",
+            "type": "string",
+            "value": ""
+          },
+          {
+            "name": "day",
+            "type": "string",
+            "value": {
+              "ref": "$.days.item"
+            }
+          },
+          {
+            "name": "batch_id",
+            "type": "string",
+            "value": {
+              "ref": "$.prepare.result.batch_id"
+            }
+          },
+          {
+            "name": "access_token",
+            "type": "string",
+            "value": {
+              "ref": "$.authorize.result.access_token"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "error": "",
+            "jobs": [
+              ""
+            ]
+          }
+        }
+      }
+    },
+    "after_query": {
+      "type": "UpdateRecord",
+      "next": "queue",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:accounts:local_account_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:accounts:notes@@": "阶段：取数节点已返回，正在投递写表任务"
+        }
+      }
+    },
+    "queue": {
+      "type": "Loop",
+      "loopEntry": "queue_item",
+      "data": {
+        "mode": "array",
+        "items": {
+          "ref": "$.query.result.jobs[*]"
+        },
+        "maxRuns": 500
+      }
+    },
+    "queue_item": {
+      "type": "Python",
+      "next": "enqueue",
+      "data": {
+        "code": "def main(params: dict):\n    import json\n    from datetime import datetime\n    job = json.loads(params['item'])\n    offset = (datetime.fromisoformat(job['group'][:10]).date() - datetime.fromisoformat(params['start_date']).date()).days\n    job['group'] += '|' + format(offset, '02d')\n    return job\n",
+        "params": [
+          {
+            "name": "item",
+            "type": "string",
+            "value": {
+              "ref": "$.queue.item"
+            }
+          },
+          {
+            "name": "start_date",
+            "type": "date-time",
+            "value": {
+              "ref": "$.start.@@FIELD:bulk:start_date@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "kind": "",
+            "payload": "",
+            "run_id": "",
+            "group": "",
+            "read_code": "",
+            "standard": 0,
+            "roi2": 0
+          }
+        }
+      }
+    },
+    "enqueue": {
+      "type": "CreateRecord",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "values": {
+          "@@FIELD:runs:run_id@@": {
+            "ref": "$.queue_item.result.run_id"
+          },
+          "@@FIELD:runs:idempotency@@": {
+            "ref": "$.prepare.result.batch_id"
+          },
+          "@@FIELD:runs:account_record_id@@": {
+            "ref": "$.account.item.rowId"
+          },
+          "@@FIELD:runs:local_account_id@@": {
+            "ref": "$.account.item.@@FIELD:accounts:local_account_id@@"
+          },
+          "@@FIELD:runs:account_name@@": {
+            "ref": "$.account.item.@@FIELD:accounts:account_name@@"
+          },
+          "@@FIELD:runs:expected_days@@": {
+            "ref": "$.prepare.result.day_count"
+          },
+          "@@FIELD:runs:status@@": {
+            "option": "运行中"
+          },
+          "@@FIELD:runs:queue_kind@@": {
+            "ref": "$.queue_item.result.kind"
+          },
+          "@@FIELD:runs:notes@@": {
+            "ref": "$.queue_item.result.group"
+          },
+          "@@FIELD:runs:started_at@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          },
+          "@@FIELD:runs:start_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:bulk:start_date@@"
+            }
+          },
+          "@@FIELD:runs:end_date@@": {
+            "date": {
+              "ref": "$.start.@@FIELD:bulk:end_date@@"
+            }
+          },
+          "@@FIELD:runs:scope@@": {
+            "option": "全部"
+          },
+          "@@FIELD:runs:queue_payload@@": {
+            "ref": "$.queue_item.result.payload"
+          },
+          "@@FIELD:runs:standard@@": {
+            "ref": "$.queue_item.result.standard"
+          },
+          "@@FIELD:runs:roi2@@": {
+            "ref": "$.queue_item.result.roi2"
+          },
+          "@@FIELD:runs:error_code@@": {
+            "ref": "$.queue_item.result.read_code"
+          },
+          "@@FIELD:runs:error_message@@": {
+            "ref": "$.query.result.error"
+          },
+          "@@FIELD:runs:bulk_id@@": {
+            "ref": "$.bulk_prepare.result.batch_id"
+          }
+        }
+      }
+    },
+    "marker_done": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:runs:run_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.prepare.result.batch_id"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:runs:status@@": {
+            "option": "待写入"
+          },
+          "@@FIELD:runs:notes@@": "查询任务已全部提交"
+        }
+      }
+    },
+    "authorize": {
+      "type": "Python",
+      "next": "auth_ok",
+      "data": {
+        "code": "def authorize(params: dict):\n    import json\n    import time\n    import urllib.request\n    from datetime import datetime\n    result = {'ok': 'no', 'error': '', 'access_token': '', 'refresh_token': '', 'expires_at': 0, 'checked_at': int(time.time() * 1000)}\n    try:\n        if params.get('enabled') != '启用':\n            raise ValueError('开发配置未启用')\n        token = str(params.get('access_token') or '').strip()\n        expiry = params.get('expires_at') or 0\n        if isinstance(expiry, str) and (not expiry.isdigit()):\n            expiry = datetime.fromisoformat(expiry.replace('Z', '+00:00')).timestamp() * 1000\n        if token and float(expiry) > (time.time() + 300) * 1000 and (params.get('force') != 'yes'):\n            result.update(ok='yes', access_token=token, refresh_token=params.get('refresh_token') or '', expires_at=int(float(expiry)))\n            return result\n        app_id = str(params.get('app_id') or '').strip()\n        secret = str(params.get('app_secret') or '').strip()\n        if not app_id.isdigit() or not secret:\n            raise ValueError('请管理员填写应用ID、应用密钥，并提供首次授权码或有效刷新令牌')\n        payload = {'app_id': int(app_id), 'secret': secret}\n        auth_code = str(params.get('auth_code') or '').strip()\n        if auth_code:\n            payload['auth_code'] = auth_code\n            endpoint = 'access_token'\n        elif params.get('refresh_token'):\n            payload['refresh_token'] = params['refresh_token']\n            endpoint = 'refresh_token'\n        else:\n            raise ValueError('请先完成巨量账户授权，填写首次授权码；应用密钥本身不代表账户授权')\n        req = urllib.request.Request('https://api.oceanengine.com/open_api/oauth2/' + endpoint + '/', data=json.dumps(payload).encode(), headers={'Content-Type': 'application/json'}, method='POST')\n        with urllib.request.urlopen(req, timeout=20) as response:\n            body = json.loads(response.read())\n        if body.get('code') != 0:\n            raise ValueError('巨量授权失败，错误码：' + str(body.get('code')) + '；请求ID：' + str(body.get('request_id', '')))\n        data = body.get('data') or {}\n        if not data.get('access_token') or not data.get('expires_in'):\n            raise ValueError('巨量授权响应缺少令牌或有效期')\n        result.update(ok='yes', access_token=data['access_token'], refresh_token=data.get('refresh_token') or params.get('refresh_token') or '', expires_at=int((time.time() + float(data['expires_in'])) * 1000))\n    except ValueError as exc:\n        result['error'] = str(exc)\n    except Exception as exc:\n        result['error'] = '授权请求失败：' + type(exc).__name__\n    return result\nCONFIG_FIELDS = {'config_key': '@@FIELD:config:config_key@@', 'app_id': '@@FIELD:config:app_id@@', 'auth_status': '@@FIELD:config:auth_status@@', 'checked_at': '@@FIELD:config:checked_at@@', 'error': '@@FIELD:config:error@@', 'app_secret': '@@FIELD:config:app_secret@@', 'access_token': '@@FIELD:config:access_token@@', 'refresh_token': '@@FIELD:config:refresh_token@@', 'auth_code': '@@FIELD:config:auth_code@@', 'auth_button': '@@FIELD:config:auth_button@@', 'token_expiry_ms': '@@FIELD:config:token_expiry_ms@@'}\n\ndef main(params: dict):\n    import json\n    rows = json.loads(params.get('records') or '[]')\n    if len(rows) != 1:\n        return {'ok': 'no', 'error': '开发配置必须且只能有一条填写了应用ID的记录', 'access_token': '', 'refresh_token': '', 'expires_at': 0, 'checked_at': 0}\n\n    def scalar(v):\n        return v.get('number', v.get('text', v.get('name', ''))) if isinstance(v, dict) else v\n    p = {key: scalar(rows[0].get(CONFIG_FIELDS[key])) for key in ('app_id', 'app_secret', 'access_token', 'refresh_token', 'auth_code')}\n    p.update(enabled='启用', force='no', expires_at=scalar(rows[0].get(CONFIG_FIELDS['token_expiry_ms'])))\n    return authorize(p)",
+        "params": [
+          {
+            "name": "records",
+            "type": "string",
+            "value": {
+              "ref": "$.find_config.records"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "ok": "yes",
+            "error": "",
+            "access_token": "",
+            "refresh_token": "",
+            "expires_at": 1,
+            "checked_at": 1
+          }
+        }
+      }
+    },
+    "marker_auth_failed": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:runs:run_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.prepare.result.batch_id"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:runs:status@@": {
+            "option": "失败"
+          },
+          "@@FIELD:runs:error_message@@": {
+            "ref": "$.authorize.result.error"
+          },
+          "@@FIELD:runs:finished_at@@": {
+            "date": {
+              "ref": "$.system_node.timestamp"
+            }
+          }
+        }
+      }
+    },
+    "start": {
+      "type": "WhenButtonClicked",
+      "next": "find_accounts",
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "buttonFieldId": "@@FIELD:bulk:button@@",
+        "where": {
+          "left": "@@FIELD:bulk:status@@",
+          "op": "NE",
+          "right": {
+            "option": "运行中"
+          }
+        }
+      }
+    },
+    "find_accounts": {
+      "type": "FindRecords",
+      "next": "find_active",
+      "data": {
+        "sheetId": "@@TABLE:accounts@@",
+        "where": {
+          "or": [
+            {
+              "left": "@@FIELD:accounts:local_account_id@@",
+              "op": "EXIST"
+            },
+            {
+              "left": "@@FIELD:accounts:account_name@@",
+              "op": "EXIST"
+            }
+          ]
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:accounts:local_account_id@@",
+          "@@FIELD:accounts:account_name@@",
+          "@@FIELD:accounts:sync_status@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "find_active": {
+      "type": "FindRecords",
+      "next": "bulk_prepare",
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "where": {
+          "left": "@@FIELD:bulk:status@@",
+          "op": "EQ",
+          "right": {
+            "option": "运行中"
+          }
+        },
+        "outputFields": [
+          "rowId"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "bulk_prepare": {
+      "type": "Python",
+      "next": "bulk_valid",
+      "data": {
+        "code": "def prepare_dates(params: dict):\n    import uuid\n    from datetime import datetime, timedelta, timezone\n    tz = timezone(timedelta(hours=8))\n    result = {'ok': 'no', 'error': '', 'days': [], 'batch_id': str(uuid.uuid4()), 'day_count': 0, 'now': int(datetime.now(tz).timestamp() * 1000)}\n    try:\n        if params.get('enabled', '启用') != '启用':\n            raise ValueError('当前账户未启用')\n        for name in ('local_account_id', 'account_name'):\n            if not str(params.get(name) or '').strip():\n                raise ValueError('请补齐账户名称和本地推账户ID')\n        if not str(params['local_account_id']).isdigit():\n            raise ValueError('本地推账户ID必须是数字文本')\n\n        def parse(value):\n            text = str(value or '')\n            if text.isdigit():\n                return datetime.fromtimestamp(float(text) / 1000, tz).date()\n            return datetime.fromisoformat(text.replace('Z', '+00:00')).date()\n        (start, end) = (parse(params['start_date']), parse(params['end_date']))\n        if end < start or (end - start).days >= 31:\n            raise ValueError('查询开始/结束日期不正确；每次最多31天')\n        if end >= datetime.now(tz).date():\n            raise ValueError('全域受众报表只支持昨日及以前的数据，请把结束日期设为昨日或更早')\n        if params.get('scope') not in ('全部', '标准投放', '全域投放'):\n            raise ValueError('请选择查询范围')\n        for i in range((end - start).days + 1):\n            day = start + timedelta(days=i)\n            result['days'].append(day.isoformat())\n        result.update(ok='yes', day_count=len(result['days']))\n    except (ValueError, KeyError, TypeError) as exc:\n        result['error'] = str(exc)\n    return result\nACCOUNT_FIELDS = {'account_key': '@@FIELD:accounts:account_key@@', 'local_account_id': '@@FIELD:accounts:local_account_id@@', 'account_name': '@@FIELD:accounts:account_name@@', 'start_date': '@@FIELD:accounts:start_date@@', 'end_date': '@@FIELD:accounts:end_date@@', 'scope': '@@FIELD:accounts:scope@@', 'sync_status': '@@FIELD:accounts:sync_status@@', 'run_id': '@@FIELD:accounts:run_id@@', 'last_success_at': '@@FIELD:accounts:last_success_at@@', 'standard_count': '@@FIELD:accounts:standard_count@@', 'roi2_count': '@@FIELD:accounts:roi2_count@@', 'error_summary': '@@FIELD:accounts:error_summary@@', 'notes': '@@FIELD:accounts:notes@@', 'query_button': '@@FIELD:accounts:query_button@@', 'balance': '@@FIELD:accounts:balance@@', 'balance_button': '@@FIELD:accounts:balance_button@@', 'balance_time': '@@FIELD:accounts:balance_time@@', 'balance_status': '@@FIELD:accounts:balance_status@@', 'balance_error': '@@FIELD:accounts:balance_error@@'}\n\ndef main(params: dict):\n    import json\n    records = json.loads(params.get('records') or '[]')\n    result = prepare_dates({'local_account_id': '1', 'account_name': '全部账户', 'scope': '全部', 'start_date': params.get('start_date'), 'end_date': params.get('end_date')})\n    result['total'] = len(records)\n    if result['ok'] != 'yes':\n        return result\n    error = ''\n    if json.loads(params.get('active') or '[]'):\n        error = '已有全账号查询正在运行，请等待完成后再查询'\n    elif not records:\n        error = '账号清单为空，请先维护本地推账户ID和账户名称'\n    elif len(records) > 500:\n        error = '当前工作流每次最多处理500个账户，请缩小账号清单后再运行'\n    else:\n        ids = set()\n        for row in records:\n            account_id = str(row.get(ACCOUNT_FIELDS['local_account_id']) or '').strip()\n            name = str(row.get(ACCOUNT_FIELDS['account_name']) or '').strip()\n            status = row.get(ACCOUNT_FIELDS['sync_status'])\n            if not account_id.isdigit() or not name:\n                error = '账号清单存在缺少账户名称或有效账户ID的记录，请补齐后重试'\n                break\n            if account_id in ids:\n                error = '账号清单存在重复账户ID：' + account_id + '，请去重后重试'\n                break\n            if status == '运行中' or (isinstance(status, dict) and status.get('name') == '运行中'):\n                error = name + '正在查询，请等待当前查询完成'\n                break\n            ids.add(account_id)\n    if error:\n        result.update(ok='no', error=error)\n    return result",
+        "params": [
+          {
+            "name": "records",
+            "type": "string",
+            "value": {
+              "ref": "$.find_accounts.records"
+            }
+          },
+          {
+            "name": "active",
+            "type": "string",
+            "value": {
+              "ref": "$.find_active.records"
+            }
+          },
+          {
+            "name": "start_date",
+            "type": "date-time",
+            "value": {
+              "ref": "$.start.@@FIELD:bulk:start_date@@"
+            }
+          },
+          {
+            "name": "end_date",
+            "type": "date-time",
+            "value": {
+              "ref": "$.start.@@FIELD:bulk:end_date@@"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "ok": "yes",
+            "error": "",
+            "batch_id": "",
+            "total": 0,
+            "days": [
+              "2026-09-04"
+            ],
+            "day_count": 1,
+            "now": 1
+          }
+        }
+      }
+    },
+    "bulk_valid": {
+      "type": "ConditionBranch",
+      "branches": [
+        {
+          "id": "yes",
+          "to": "bulk_running"
+        },
+        {
+          "id": "default",
+          "to": "bulk_invalid"
+        }
+      ],
+      "data": {
+        "conditions": {
+          "yes": {
+            "left": {
+              "ref": "$.bulk_prepare.result.ok"
+            },
+            "op": "EQ",
+            "right": "yes"
+          }
+        }
+      }
+    },
+    "bulk_invalid": {
+      "type": "UpdateRecord",
+      "next": null,
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "target": {
+          "type": "previous",
+          "step": "start",
+          "rowId": {
+            "ref": "$.start.rowId"
+          }
+        },
+        "values": {
+          "@@FIELD:bulk:status@@": {
+            "option": "失败"
+          },
+          "@@FIELD:bulk:error@@": {
+            "ref": "$.bulk_prepare.result.error"
+          }
+        }
+      }
+    },
+    "bulk_running": {
+      "type": "UpdateRecord",
+      "next": "account",
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "target": {
+          "type": "previous",
+          "step": "start",
+          "rowId": {
+            "ref": "$.start.rowId"
+          }
+        },
+        "values": {
+          "@@FIELD:bulk:status@@": {
+            "option": "运行中"
+          },
+          "@@FIELD:bulk:batch_id@@": {
+            "ref": "$.bulk_prepare.result.batch_id"
+          },
+          "@@FIELD:bulk:total@@": {
+            "ref": "$.bulk_prepare.result.total"
+          },
+          "@@FIELD:bulk:completed@@": 0,
+          "@@FIELD:bulk:failed@@": 0,
+          "@@FIELD:bulk:standard@@": 0,
+          "@@FIELD:bulk:roi2@@": 0,
+          "@@FIELD:bulk:current@@": "开始逐账户查询并写入",
+          "@@FIELD:bulk:error@@": "",
+          "@@FIELD:bulk:finished_at@@": null
+        }
+      }
+    },
+    "account": {
+      "type": "Loop",
+      "loopEntry": "account_progress",
+      "next": "find_controls",
+      "data": {
+        "mode": "array",
+        "items": {
+          "ref": "$.find_accounts.records[*]"
+        },
+        "maxRuns": 500
+      }
+    },
+    "account_progress": {
+      "type": "UpdateRecord",
+      "next": "prepare",
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "target": {
+          "type": "previous",
+          "step": "start",
+          "rowId": {
+            "ref": "$.start.rowId"
+          }
+        },
+        "values": {
+          "@@FIELD:bulk:current@@": {
+            "ref": "$.account.item.@@FIELD:accounts:account_name@@"
+          }
+        }
+      }
+    },
+    "find_controls": {
+      "type": "FindRecords",
+      "next": "bulk_summary",
+      "data": {
+        "sheetId": "@@TABLE:runs@@",
+        "where": {
+          "and": [
+            {
+              "left": "@@FIELD:runs:bulk_id@@",
+              "op": "EQ",
+              "right": {
+                "ref": "$.bulk_prepare.result.batch_id"
+              }
+            },
+            {
+              "left": "@@FIELD:runs:queue_kind@@",
+              "op": "EQ",
+              "right": "CONTROL"
+            }
+          ]
+        },
+        "outputFields": [
+          "rowId",
+          "@@FIELD:runs:status@@",
+          "@@FIELD:runs:standard@@",
+          "@@FIELD:runs:roi2@@",
+          "@@FIELD:runs:account_name@@",
+          "@@FIELD:runs:error_message@@"
+        ],
+        "terminateIfNotFound": false
+      }
+    },
+    "bulk_summary": {
+      "type": "Python",
+      "next": "bulk_result",
+      "data": {
+        "code": "LOG_FIELDS = {'run_id': '@@FIELD:runs:run_id@@', 'account_record_id': '@@FIELD:runs:account_record_id@@', 'local_account_id': '@@FIELD:runs:local_account_id@@', 'account_name': '@@FIELD:runs:account_name@@', 'start_date': '@@FIELD:runs:start_date@@', 'end_date': '@@FIELD:runs:end_date@@', 'scope': '@@FIELD:runs:scope@@', 'started_at': '@@FIELD:runs:started_at@@', 'finished_at': '@@FIELD:runs:finished_at@@', 'status': '@@FIELD:runs:status@@', 'pages': '@@FIELD:runs:pages@@', 'fetched': '@@FIELD:runs:fetched@@', 'created': '@@FIELD:runs:created@@', 'updated': '@@FIELD:runs:updated@@', 'standard': '@@FIELD:runs:standard@@', 'roi2': '@@FIELD:runs:roi2@@', 'failed_stage': '@@FIELD:runs:failed_stage@@', 'error_code': '@@FIELD:runs:error_code@@', 'error_message': '@@FIELD:runs:error_message@@', 'request_id': '@@FIELD:runs:request_id@@', 'idempotency': '@@FIELD:runs:idempotency@@', 'notes': '@@FIELD:runs:notes@@', 'queue_kind': '@@FIELD:runs:queue_kind@@', 'queue_payload': '@@FIELD:runs:queue_payload@@', 'expected_days': '@@FIELD:runs:expected_days@@', 'stat_date': '@@FIELD:runs:stat_date@@', 'bulk_id': '@@FIELD:runs:bulk_id@@'}\n\ndef main(params: dict):\n    import json\n\n    def scalar(value):\n        if isinstance(value, dict):\n            return value.get('number', value.get('name', value.get('text', '')))\n        return value\n    records = json.loads(params.get('records') or '[]')\n    expected = int(float(params.get('expected') or 0))\n    completed = failed = 0\n    standard = roi2 = 0\n    errors = []\n    for row in records:\n        status = scalar(row.get(LOG_FIELDS['status']))\n        completed += status in ('成功', '失败', '部分成功')\n        failed += status in ('失败', '部分成功')\n        standard += float(scalar(row.get(LOG_FIELDS['standard'])) or 0)\n        roi2 += float(scalar(row.get(LOG_FIELDS['roi2'])) or 0)\n        if status in ('失败', '部分成功'):\n            errors.append(str(scalar(row.get(LOG_FIELDS['account_name'])) or '未知账户') + '：' + str(scalar(row.get(LOG_FIELDS['error_message'])) or '请查看同步运行日志'))\n    done = expected > 0 and completed == expected and (len(records) == expected)\n    status = ('成功' if not failed else '失败' if failed == expected else '部分成功') if done else '运行中'\n    return {'status': status, 'completed': completed, 'failed': failed, 'standard': standard, 'roi2': roi2, 'done': 'yes' if done else 'no', 'error': '；'.join(errors)[:1800], 'progress': '已完成 ' + str(completed) + '/' + str(expected) + ' 个账户，异常 ' + str(failed) + ' 个'}",
+        "params": [
+          {
+            "name": "records",
+            "type": "string",
+            "value": {
+              "ref": "$.find_controls.records"
+            }
+          },
+          {
+            "name": "expected",
+            "type": "number",
+            "value": {
+              "ref": "$.bulk_prepare.result.total"
+            }
+          }
+        ],
+        "output": {
+          "type": "json",
+          "sample": {
+            "status": "运行中",
+            "completed": 0,
+            "failed": 0,
+            "standard": 0,
+            "roi2": 0,
+            "done": "no",
+            "error": "",
+            "progress": ""
+          }
+        }
+      }
+    },
+    "bulk_result": {
+      "type": "UpdateRecord",
+      "data": {
+        "sheetId": "@@TABLE:bulk@@",
+        "target": {
+          "type": "match",
+          "where": {
+            "left": "@@FIELD:bulk:batch_id@@",
+            "op": "EQ",
+            "right": {
+              "ref": "$.bulk_prepare.result.batch_id"
+            }
+          }
+        },
+        "values": {
+          "@@FIELD:bulk:status@@": {
+            "option": {
+              "ref": "$.bulk_summary.result.status"
+            }
+          },
+          "@@FIELD:bulk:completed@@": {
+            "ref": "$.bulk_summary.result.completed"
+          },
+          "@@FIELD:bulk:failed@@": {
+            "ref": "$.bulk_summary.result.failed"
+          },
+          "@@FIELD:bulk:standard@@": {
+            "ref": "$.bulk_summary.result.standard"
+          },
+          "@@FIELD:bulk:roi2@@": {
+            "ref": "$.bulk_summary.result.roi2"
+          },
+          "@@FIELD:bulk:error@@": {
+            "ref": "$.bulk_summary.result.error"
+          },
+          "@@FIELD:bulk:current@@": {
+            "ref": "$.bulk_summary.result.progress"
+          }
+        }
+      }
+    }
+  }
+}
