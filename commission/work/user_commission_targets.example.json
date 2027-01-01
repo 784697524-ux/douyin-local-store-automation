@@ -1,12 +1,4 @@
 {
   "version": 1,
-  "products": [
-    {
-      "id": "商品ID",
-      "percent": 3,
-      "bps": 300,
-      "scope": "creator",
-      "source": "用户明确指定"
-    }
-  ]
+  "products": []
 }

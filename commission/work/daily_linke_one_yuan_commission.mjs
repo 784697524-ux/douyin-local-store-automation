@@ -1,15 +1,16 @@
+import {config} from './runtime_config.mjs';
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { manualCommissionOverrides } from './work/manual_commission_overrides.mjs';
+import { manualCommissionOverrides } from './manual_commission_overrides.mjs';
 import { fetchChangeDetail, fetchLimits, fetchState, opencliEval, preparePage, runSql } from "./daily_linke_rights_commission.mjs";
 
 const execute=process.argv.includes("--execute");
 const day=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Shanghai"}).format(new Date());
-const outputRoot=path.resolve("outputs","01a1d061-b5b5-7da3-9776-4d5ef660e75c","daily-linke-rights");
+const outputRoot=path.resolve("outputs","daily-linke-rights");
 const table='"抖音来客主链接在售商品数据"';
 const where='"状态" = \'已上架\' AND "售价(元)" = 1';
-const sku="7710294333962635298";
-const account="1742753311221772";
+const sku=config.sku;
+const account=config.account;
 const regular=["1001","1002","2001","2002","3001","4000","7100"];
 const defaults=["1003","2003","3002","8000","9000"];
 const unsplit=new Set(["1000","2000","3000"]);

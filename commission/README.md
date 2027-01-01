@@ -1,15 +1,15 @@
-# 林客和来客佣金设置自动化
+# 林客、来客佣金自动化
 
-本分支用于林客（life-partner）和抖音来客佣金设置、推广状态核对，以及钉钉 AI 表七列回写。
+本目录包含卡券判断规则、每日核对脚本和四字段回写逻辑。
 
-## 运行顺序
+- [卡券佣金规则](COMMISSION_RULES.md)
+- [每日执行手册](DAILY_COMMISSION_SYNC.md)
+- `work/commission_policy.mjs` 实现权益包判断。
+- `work/commission_feedback_core.mjs` 生成四字段实际状态。
+- `tests/policy.test.mjs` 覆盖规则、状态和费率边界。
 
-1. 使用已登录 Chrome 的 OpenCLI 会话读取两边真实状态。
-2. 先核对林客审批、生效状态和实时费率范围。
-3. 用户明确同意当次批次后，来客才按已生效的林客费率同步，受限时记录原因。
-4. 重新采集两边状态后，只回写钉钉 AI 表七列。
-5. 每批写入后独立回读，确认缺失和错配为 0。
+## 本机配置
 
-最新业务规则见 [卡券佣金设置规则](COMMISSION_RULES.md)。
+Node.js 22、OpenCLI、DWS 和已登录的对应账号页面为运行依赖。通过环境变量设置 `runtime_config.mjs` 中的组织、Base、林客合作、来客账号及浏览器会话。指定费率文件使用 `COMMISSION_TARGETS_FILE`，格式见示例。人工特殊商品 ID 放入 `COMMISSION_PROTECTED_IDS`。接口模板保存在本机，运行时设置 `COMMISSION_TEMPLATE_DIR` 和 `PROMOTION_AUDIT_DIR`。
 
-核心手册见 [DAILY_COMMISSION_SYNC.md](DAILY_COMMISSION_SYNC.md)。源码在 `work/` 目录。运行前配置自己的浏览器会话、钉钉组织和 Base 信息，不要把 Cookie、Token 或个人配置提交到仓库。
+先运行 `node --test tests/policy.test.mjs`。平台写入需显式执行参数和当次用户授权。不要提交真实账号配置、Cookie、审批回执或商品清单。每日只以 AI 表已上架主品为设置来源。

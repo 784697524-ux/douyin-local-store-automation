@@ -1,23 +1,25 @@
+import {config,requireConfig} from './runtime_config.mjs';
 import fs from "node:fs/promises";
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { pathToFileURL } from "node:url";
-import { manualCommissionOverrides } from './work/manual_commission_overrides.mjs';
+import { rightsDecision, otherChannelUpper } from './commission_policy.mjs';
+import { manualCommissionOverrides } from './manual_commission_overrides.mjs';
 
 const execFileAsync = promisify(execFile);
-const ROOT = "/Users/likai/Documents/Codex/2026-11-12/shi";
-const OUTPUT_DIR = path.join(ROOT, "outputs", "01a1d061-b5b5-7da3-9776-4d5ef660e75c", "daily-linke-rights");
-const DWS = "/Users/likai/.codex/skills/dingtalk-aitable-sql/runtime/dws";
-const PROFILE = "ding10dfcbc0c7dabea235c2f4657eb6378f:11231702";
-const BASE_ID = "mExel2BLV54XkBXoCLvPAEnzWgk9rpMq";
-const SESSION = "linke-commission";
-const BROWSER_PROFILE = process.env.OPENCLI_PROFILE || "w5kd4huu";
-const ACCOUNT_ID = "1742753311221772";
-const SKU_ORDER_ID = "7710294333962635298";
-const ORDER_ID = "7710294333962618914";
-const MERCHANT_ID = "7326816397294618687";
-const DETAIL_URL = "https://www.life-partner.cn/vmok/order-detail?__pid__=7138317552123381775&dept_id=7296876630751004672&from_page=new_my_customer&lpBackPath=%2Fvmok%2Fcrm%2Fcustomer-list%3Ffrom_module%3Dmenu%26from_page%3Dworkbench_creator_find_creator&merchantId=7326816397294618687&orderId=7710294333962618914&queryScene=0&skuOrderId=7710294333962635298&tabName=ChargeSetting";
+const ROOT = config.root;
+const OUTPUT_DIR = path.join(ROOT,'outputs','daily-linke-rights');
+const DWS = config.dws;
+const PROFILE = config.profile;
+const BASE_ID = config.base;
+const SESSION = config.linkeSession;
+const BROWSER_PROFILE = config.browserProfile;
+const ACCOUNT_ID = config.account;
+const SKU_ORDER_ID = config.sku;
+const ORDER_ID = config.order;
+const MERCHANT_ID = config.merchant;
+const DETAIL_URL = config.detailUrl;
 const MAX_CHANNELS = ["1001", "1002", "2001", "2002", "3001", "4000", "5000", "7100"];
 const ZERO_CHANNELS = ["1003", "2003", "3002", "7000", "8000", "9000"];
 
@@ -119,6 +121,7 @@ async function opencli(args) {
 }
 
 export async function preparePage() {
+  requireConfig(['profile','base','browserProfile','sku','order','merchant','account','detailUrl']);
   const sessionState = await opencli(["browser", "state", "--session", SESSION, "--window", "background"]).catch(() => null);
   const current = sessionState?.url ? new URL(sessionState.url) : null;
   if (current?.origin !== "https://www.life-partner.cn" || current?.pathname !== "/vmok/order-detail"
@@ -126,9 +129,7 @@ export async function preparePage() {
       || current?.searchParams.get("orderId") !== ORDER_ID
       || current?.searchParams.get("merchantId") !== MERCHANT_ID
       || current?.searchParams.get("tabName") !== "ChargeSetting") {
-    // Recover the dedicated background session without focusing or navigating a user's tab.
-    await opencli(["browser", "unbind", "--session", SESSION]).catch(() => null);
-    await opencli(["browser", "open", DETAIL_URL, "--session", SESSION, "--window", "background"]);
+    throw Error("请将 LINKE_SESSION 绑定到已打开的对应林客合作费用页；不会新开或跳转用户标签");
   }
   const observed = await opencliEval(`(async()=>{
     for(let attempt=0;attempt<25;attempt++){
@@ -234,91 +235,69 @@ export function equalConfig(left, right) {
   return JSON.stringify(canonical(left)) === JSON.stringify(canonical(right));
 }
 
-export function normalRangeInfo(info, id) {
-  const map = info?.[id]?.traffic_source_range_map;
-  const upperByChannel = {};
-  for (const code of MAX_CHANNELS) {
-    const upper = Number(map?.[code]?.upper_boundary);
-    if (!Number.isFinite(upper) || !Number.isInteger(upper) || upper < 0) throw Error(`渠道${code}上限格式异常`);
-    upperByChannel[code] = upper / 100;
-  }
-  const maximum = Math.max(...Object.values(upperByChannel));
-  return { above_eight_percent: maximum > 8, max_normal_percent: maximum, normal_upper_percent_by_channel: upperByChannel };
-}
-
-export function buildDesired(info, id) {
-  const map = info?.[id]?.traffic_source_range_map;
-  if (!map) throw new Error("页面未返回费用比例范围");
-  const desired = {};
-  for (const code of MAX_CHANNELS) {
-    if (!map[code]) throw new Error(`页面缺少渠道${code}`);
-    desired[code] = { commission_mode: 0, commission_ratio: String(map[code].upper_boundary) };
-  }
-  for (const code of ZERO_CHANNELS) {
-    if (!map[code]) throw new Error(`页面缺少渠道${code}`);
-    desired[code] = { commission_mode: 0, commission_ratio: "0" };
-  }
-  for (const [code, setting] of Object.entries(desired)) {
-    const range = map[code];
-    const value = Number(setting.commission_ratio);
-    if (MAX_CHANNELS.includes(code) && value > 800) throw Error("普通渠道上限大于8%，仅列清单，不提交");
-    const lower = Number(range.lower_boundary), upper = Number(range.upper_boundary);
-    if (!Number.isInteger(value) || !Number.isFinite(lower) || !Number.isFinite(upper)
-        || lower > upper || value < lower || value > upper) {
-      throw new Error(`渠道${code}=${value}超出${range.lower_boundary}-${range.upper_boundary}`);
+export function buildDesired(info, id, mode=0, bps=200) {
+  const map=info?.[id]?.traffic_source_range_map;
+  if(!map)throw Error("页面未返回费用比例范围");
+  const desired={};
+  if(mode===1){
+    for(const code of ["1000","2000","3000","4000","5000","7000","7100","8000","9000"]){
+      if(!map[code])throw Error("页面缺少渠道"+code);
+      desired[code]={commission_mode:1,commission_ratio:"0"};
     }
+    return canonical(desired);
+  }
+  for(const code of MAX_CHANNELS)desired[code]={commission_mode:0,commission_ratio:String(bps)};
+  for(const code of ZERO_CHANNELS)desired[code]={commission_mode:0,commission_ratio:"0"};
+  for(const [code,setting] of Object.entries(desired)){
+    const r=map[code],n=Number(setting.commission_ratio);
+    if(!r||!Number.isInteger(n)||n<Number(r.lower_boundary)||n>Number(r.upper_boundary))
+      throw Error("渠道"+code+"不允许"+n/100+"%");
   }
   return canonical(desired);
 }
-
-async function writeHighLimitFiles(report, reportPath) {
-  const high = report.rows.filter(row => row.above_eight_percent);
-  const unset = high.filter(row => Number(row.product_commission_status) === 0);
-  const stem = reportPath.replace(/\.json$/, "");
-  const idsFile = `${stem}-普通上限大于8%-主品ID.txt`;
-  const detailFile = `${stem}-普通上限大于8%-明细.md`;
-  const unsetIdsFile = `${stem}-未配置且上限大于8%-主品ID.txt`;
-  const submitted = new Map((report.submitted_rows || []).map(row => [row.product_id, row]));
-  const cell = value => String(value ?? "").replace(/\|/g, "\\|").replace(/[\r\n]+/g, " ");
-  const lines = high.map(row => {
-    const receipt = report.execute ? submitted.get(row.product_id) : null;
-    const status = ({0:"未设置",1:"已生效",201:"待审批"})[row.product_commission_status] || (row.product_commission_status === undefined ? row.result : `已有费用状态${row.product_commission_status}`);
-    const record = receipt?.commission_record_id || (row.product_commission_status === 0 ? "" : row.commission_record_id);
-    return `| ${cell(row.product_id)} | ${cell(row.product_name)} | ${row.max_normal_percent.toFixed(2)}% | ${cell(status)} | ${cell(receipt?.verified_result || "仅列清单，不提交")} | ${cell(record)} |`;
-  });
-  await fs.writeFile(idsFile, high.map(row => row.product_id).join("\n") + (high.length ? "\n" : ""), "utf8");
-  await fs.writeFile(unsetIdsFile, unset.map(row => row.product_id).join("\n") + (unset.length ? "\n" : ""), "utf8");
-  await fs.writeFile(detailFile, `普通渠道上限严格大于8%的在售权益包：${high.length}个，其中后台未设置${unset.length}个。\n\n最新规则：这些商品仅列清单，不提交；已有费用保留原配置。\n\n| 主品ID | 商品名称 | 普通渠道最高上限 | 当前费用状态 | 本次操作 | 审批记录 |\n| --- | --- | --- | --- | --- | --- |\n${lines.join("\n")}\n`, "utf8");
-  return { high_limit_count: high.length, high_limit_ids: high.map(row => row.product_id), high_limit_ids_file: idsFile, high_limit_detail_file: detailFile,
-    high_limit_unset_count: unset.length, high_limit_unset_ids_file: unsetIdsFile };
+export async function fetchRightsCosts(){
+  const sql='SELECT m."商品ID" AS "主品ID", COUNT(r."子品ID") AS "关联数", COUNT(s."采购价(元)") AS "有采购价数", SUM(CASE WHEN s."采购价(元)" > 0 THEN 1 ELSE 0 END) AS "正价数", SUM(CASE WHEN s."采购价(元)" = 0 THEN 1 ELSE 0 END) AS "零价数", SUM(CASE WHEN s."采购价(元)" = 0 AND (s."类目" LIKE \'%权益%\' OR s."类目" LIKE \'%游戏币%\' OR s."类目" LIKE \'%美妆满减%\') AND s."类目" NOT LIKE \'%餐饮%\' AND s."类目" NOT LIKE \'%美食%\' THEN 1 ELSE 0 END) AS "非餐饮权益零价数" FROM "抖音来客主链接在售商品数据" m LEFT JOIN "权益包主子品明细对照表" r ON m."商品ID"=r."主品ID" AND r."本次有效"=\'是\' AND r."主品状态"=\'已上架\' LEFT JOIN "抖音来客子品数据" s ON r."子品ID"=s."子品ID" WHERE m."状态"=\'已上架\' AND m."商品类型"=\'商场权益包\' GROUP BY m."商品ID" LIMIT 1000';
+  const rows=await runSql(sql);
+  if(rows.length>=1000)throw Error("子品分析达到查询上限");
+  const result=new Map();
+  for(const r of rows){
+    const id=r["主品ID"];if(result.has(id))throw Error("子品分析主品重复");
+    result.set(id,{children:Number(r["关联数"]),priced:Number(r["有采购价数"]),positive:Number(r["正价数"]),zero:Number(r["零价数"]),zeroRights:Number(r["非餐饮权益零价数"])});
+  }
+  return result;
 }
+function decideRights(id,price,item,limits,costs){
+ return rightsDecision({id,price,protectedItem:config.protectedIds.includes(id),override:manualCommissionOverrides.get(id),cost:costs.get(id),otherUpper:otherChannelUpper(limits[id]),couldUseTotal:item.could_use_total_amount===true});
+}
+function desiredMode(desired){return Object.values(desired||{}).some(v=>Number(v.commission_mode)===1)?1:0;}
 
 function exactEffective(item, desired) {
-  return Number(item?.product_commission_status) === 1 && Number(item?.effective_commission_mode) === 0 && equalConfig(item?.effective_commission_config, desired);
+  return Number(item?.product_commission_status) === 1 && Number(item?.effective_commission_mode) === desiredMode(desired) && equalConfig(item?.effective_commission_config, desired);
 }
 
 function exactPending(item, desired) {
-  return Number(item?.product_commission_status) === 201 && Number(item?.waiting_accept_commission_mode) === 0 && equalConfig(item?.waiting_accept_commission_config, desired);
+  return Number(item?.product_commission_status) === 201 && Number(item?.waiting_accept_commission_mode) === desiredMode(desired) && equalConfig(item?.waiting_accept_commission_config, desired);
 }
 
 async function saveBatch(items) {
-  const [current,refreshedLimits,aiRows] = await Promise.all([
-    fetchState(),fetchLimits(items.map(item => String(item.product_id))),runSql(ELIGIBLE_SQL),
+  const [current,refreshedLimits,aiRows,costs] = await Promise.all([
+    fetchState(),fetchLimits(items.map(item => String(item.product_id))),runSql(ELIGIBLE_SQL),fetchRightsCosts(),
   ]);
   const priceById = new Map(aiRows.map(row=>[row["主品ID"],row["售价(元)"]]));
   for (const item of items) {
     const id = String(item.product_id);
     if (!priceById.has(id) || Number(priceById.get(id))===1) throw Error(`商品${id}已离开普通权益包规则的范围`);
     const live = current.items.find(row => String(row.product_id) === id);
-    if (Number(live?.product_commission_status) !== 0) throw Error(`商品${id}已设置或待审批，停止本批`);
+    if (![0,1].includes(Number(live?.product_commission_status))) throw Error("商品"+id+"已有待审批或状态未知，停止本批");
+    if(Number(live.product_commission_status)!==Number(item.product_commission_status)
+      ||Number(live.effective_commission_mode)!==Number(item.effective_commission_mode)
+      ||!equalConfig(live.effective_commission_config,item.effective_commission_config))
+      throw Error("商品"+id+"提交前配置已变化");
     if (Number(live.product_detail?.product_status) !== 1 || Number(live.product_detail?.product_sub_type) !== 101) throw Error(`商品${id}不再是销售中权益包，停止本批`);
-    if (normalRangeInfo(refreshedLimits, id).above_eight_percent || !equalConfig(buildDesired(refreshedLimits, id), item.waiting_accept_commission_config)) {
+    const decision=decideRights(id,priceById.get(id),live,refreshedLimits,costs);
+    if(decision.hold || decision.reason==="用户指定" || desiredMode(item.waiting_accept_commission_config)!==decision.mode || !equalConfig(buildDesired(refreshedLimits,id,decision.mode,decision.bps),item.waiting_accept_commission_config)) {
       throw Error(`商品${id}页面上限已变化，停止本批`);
     }
-  }
-  for (const item of items) for (const code of MAX_CHANNELS) {
-    const value = Number(item.waiting_accept_commission_config?.[code]?.commission_ratio);
-    if (!Number.isInteger(value) || value > 800) throw Error("提交前拦截：普通渠道费用必须不超过8%");
   }
   const script = `(async()=>{const payload={sku_order_id:${JSON.stringify(SKU_ORDER_ID)},product_item_list:${JSON.stringify(items)},agreement_scene_list:[],biz_common_param:{}};const r=await fetch("/life/partner/v2/commission/product-commission/save/?ac_app=10159&accountId="+encodeURIComponent(${JSON.stringify(ACCOUNT_ID)}),{method:"POST",credentials:"include",headers:{"content-type":"application/json"},body:JSON.stringify(payload)});const j=await r.json();return{http_status:r.status,body:j};})()`;
   return opencliEval(script);
@@ -340,7 +319,7 @@ export async function fetchChangeList() {
 }
 
 function exactChangeDetail(detail, desired) {
-  return Number(detail?.commission_mode_after) === 0 && equalConfig(detail?.commission_config_after, desired);
+  return Number(detail?.commission_mode_after) === desiredMode(desired) && equalConfig(detail?.commission_config_after, desired);
 }
 
 async function verifySavedReport(file) {
@@ -448,7 +427,7 @@ async function main() {
     .filter((row) => Number(beforeById.get(row.product_id)?.product_detail?.product_status) === 1)
     .filter((row) => Number(beforeById.get(row.product_id)?.product_detail?.product_sub_type) === 101)
     .map((row) => row.product_id);
-  const limits = await fetchLimits(relevantIds);
+  const [limits,costs] = await Promise.all([fetchLimits(relevantIds),fetchRightsCosts()]);
   const pendingDetails = new Map();
   const pendingRecordIds = [...new Set(matchedEligible
     .map(row => beforeById.get(row.product_id))
@@ -484,24 +463,20 @@ async function main() {
     }
     let desired;
     try {
-      row = { ...row, ...normalRangeInfo(limits, row.product_id) };
-      if (row.above_eight_percent) {
-        rows.push({ ...row, result: "上限大于8%，仅列清单", commission_record_id: String(item.commission_record_id || ""),
-          product_commission_status: item.product_commission_status });
+      if(manualCommissionOverrides.has(row.product_id)){
+        rows.push({...row,result:"遵循用户指定费率，跳过普通权益包规则",product_commission_status:item.product_commission_status});
         continue;
       }
-      if (manualCommissionOverrides.has(row.product_id)) {
-        rows.push({...row,result:'遵循用户指定费率，跳过普通权益包规则',manual_percent:manualCommissionOverrides.get(row.product_id).percent,
-          product_commission_status:item.product_commission_status,commission_record_id:String(item.commission_record_id||'')});
-        continue;
-      }
-      desired = buildDesired(limits, row.product_id);
+      const decision=decideRights(row.product_id,row.sale_price_yuan,item,limits,costs);
+      if(decision.hold){rows.push({...row,result:"需确认",detail:decision.hold});continue;}
+      row={...row,decision};
+      desired=buildDesired(limits,row.product_id,decision.mode,decision.bps);
       desiredById.set(row.product_id, desired);
     } catch (error) {
       rows.push({ ...row, result: "页面范围异常", detail: error.message });
       continue;
     }
-    const normalPercent = `${(Number(desired["1001"].commission_ratio) / 100).toFixed(2)}%`;
+    const normalPercent = desiredMode(desired)===1?"全部销售额":String(Number(desired["1001"].commission_ratio)/100)+"%";
     if (exactEffective(item, desired)) {
       rows.push({ ...row, result: "已正确设置", normal_percent: normalPercent, commission_record_id: String(item.commission_record_id || "") });
       continue;
@@ -511,7 +486,7 @@ async function main() {
       rows.push({ ...row, result: "相同参数待审批", normal_percent: normalPercent, commission_record_id: String(item.commission_record_id || "") });
       continue;
     }
-    if (Number(item.product_commission_status) !== 0) {
+    if (![0,1].includes(Number(item.product_commission_status))) {
       rows.push({ ...row, result: "冲突费用状态", detail: String(item.product_commission_status), normal_percent: normalPercent, commission_record_id: String(item.commission_record_id || "") });
       continue;
     }
@@ -523,7 +498,7 @@ async function main() {
     submitItems.push({
       ...item,
       commission_ratio: "",
-      waiting_accept_commission_mode: 0,
+      waiting_accept_commission_mode: desiredMode(desired),
       waiting_accept_commission_config: desired,
     });
   }
@@ -531,11 +506,11 @@ async function main() {
   const writeResults = [];
   const runTime = new Date().toISOString().replaceAll(":", "-");
   const reportPath = path.join(OUTPUT_DIR, `${runTime}-${options.execute ? "execution" : "precheck"}.json`);
-  const highLimitFiles = await writeHighLimitFiles({ rows, execute: false }, reportPath);
+
   const progressEvidence = {
     checked_at: new Date().toISOString(), execute: options.execute, page, discovery,
-    rule_version: "2026-11-28-no-child-purchase-filter-upper-at-most-8",
-    planned_items: submitItems, rows, page_limit_evidence: limits, ...highLimitFiles,
+    rule_version: "2027-01-01-rights-cost-and-channel-policy",
+    planned_items: submitItems, rows, page_limit_evidence: limits,
   };
   const writeProgress = status => fs.writeFile(reportPath, JSON.stringify({ ...progressEvidence, write_results: writeResults, status }, null, 2));
   await writeProgress("预检完成");
@@ -606,7 +581,7 @@ async function main() {
     return {
       product_id: id,
       product_name: item.product_detail?.product_name || "",
-      normal_percent: `${(Number(desired["1001"].commission_ratio) / 100).toFixed(2)}%`,
+      normal_percent: desiredMode(desired)===1?"全部销售额":String(Number(desired["1001"].commission_ratio)/100)+"%",
       verified_result: exactEffective(current, desired)
         ? "已生效"
         : (exactPending(current, desired) || exactChangeDetail(detail, desired))
@@ -619,9 +594,9 @@ async function main() {
   const report = {
     checked_at: new Date().toISOString(),
     execute: options.execute,
-    rule_version: "2026-11-28-no-child-purchase-filter-upper-at-most-8",
-    eligibility_rule: "在售商场权益包主品；不按子品采购价或关联完整性排除",
-    submission_rule: "仅后台未设置且普通渠道全部页面上限小于等于8%；大于8%只列清单",
+    rule_version: "2027-01-01-rights-cost-and-channel-policy",
+    eligibility_rule: "AI表已上架商场权益包，核对关联子品采购价和类目",
+    submission_rule: "符合全部销售额条件则选择全部销售额，其余其他渠道上限大于8%默认2%，需通过平台区间核验",
     sku_order_id: SKU_ORDER_ID,
     ai_in_sale_rights: aiTotal,
     ai_eligible_rights: eligible.length,
@@ -639,9 +614,7 @@ async function main() {
     discovery,
     page_limit_evidence: limits,
   };
-  Object.assign(report, await writeHighLimitFiles(report, reportPath));
-  report.high_limit_submitted_count = submittedRows.filter(row => options.execute && ["待审批", "已生效"].includes(row.verified_result)
-    && rows.find(source => source.product_id === row.product_id)?.above_eight_percent).length;
+
   await fs.writeFile(reportPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
   console.log(JSON.stringify({ report_path: reportPath, ...report, rows: undefined, discovery: undefined, planned_items: undefined, high_limit_ids: undefined, page_limit_evidence: undefined }, null, 2));
 }

@@ -1,10 +1,11 @@
+import {config} from './runtime_config.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import assert from 'node:assert/strict';
-import {readPlans,laike,auditDir,creatorRate} from './laike_promotion_api.mjs';
-import {fetchState} from '../daily_linke_rights_commission.mjs';
+import {readPlans,laike,auditDir} from './laike_promotion_api.mjs';
+import {fetchState,runSql} from './daily_linke_rights_commission.mjs';
 import {manualCommissionOverrides} from './manual_commission_overrides.mjs';
-import {targetMatches} from './commission_feedback_core.mjs';
+import {targetMatches,laikeTargetBps} from './commission_feedback_core.mjs';
 
 const out=path.resolve(process.argv[2]||'');
 const execute=process.argv.includes('--execute');
@@ -24,7 +25,7 @@ function classify(row,source,destination){
  assert.ok(source&&Number(source.product_commission_status)===1&&Number(source.product_detail?.product_status)===1,'林客尚未生效或已下架 '+row.id);
  const target=manualCommissionOverrides.get(row.id);
  if(target)assert.ok(Number(source.effective_commission_mode)===0&&targetMatches(source.effective_commission_config,target),'林客指定费率发生变化 '+row.id);
- const bps=target?.bps??creatorRate(source);
+ const bps=laikeTargetBps(source,destination?.item,target);
  assert.ok(Number.isInteger(bps)&&bps===row.bps,'林客实际费率发生变化 '+row.id);
  if(correct(destination,row))return {result:'已按目标费率推广，无需重复提交',verified:true};
  const a=destination?.item;if(!a)return {result:'来客未匹配'};
@@ -35,9 +36,16 @@ function classify(row,source,destination){
  assert.deepEqual(media(a),row.media,'商品可用带货形式变化');
  return {result:'可提交',range:r,beforeScope:destination.scope};
 }
+async function currentSaleIds(){
+ const rows=await runSql('SELECT "商品ID" FROM "抖音来客主链接在售商品数据" WHERE "状态"=\'已上架\' LIMIT 1000');
+ const counts=await runSql('SELECT COUNT(DISTINCT "商品ID") AS "数量" FROM "抖音来客主链接在售商品数据" WHERE "状态"=\'已上架\'',1);
+ assert.ok(rows.length<1000&&new Set(rows.map(r=>r['商品ID'])).size===Number(counts[0]['数量']),'AI在售清单不完整');
+ return new Set(rows.map(r=>r['商品ID']));
+}
+const allowedIds=await currentSaleIds();
 const [source,plans]=await Promise.all([fetchState(),readPlans()]);
 const sources=new Map(source.items.map(x=>[String(x.product_id),x])),destinations=index(plans);
-const rows=fix.laike.map(x=>({id:x.id,name:x.name,bps:x.desiredBps,media:x.desiredMedia}));
+const rows=fix.laike.filter(x=>allowedIds.has(x.id)).map(x=>({id:x.id,name:x.name,bps:x.desiredBps,media:x.desiredMedia}));
 assert.equal(new Set(rows.map(x=>x.id)).size,rows.length);
 for(const row of rows)Object.assign(row,classify(row,sources.get(row.id),destinations.get(row.id)));
 const report={day,startedAt:new Date().toISOString(),execute,sourceCheckedAt:fix.checkedAt,rows,batches:[],status:'预检完成'};
@@ -45,11 +53,12 @@ const save=()=>fs.writeFile(file,JSON.stringify(report,null,2),{mode:0o600});awa
 const queue=rows.filter(x=>x.result==='可提交');console.log(JSON.stringify({file,execute,planned:queue.length,alreadyCorrect:rows.filter(x=>x.verified).length,restricted:rows.filter(x=>!x.verified&&x.result!=='可提交').length}));
 if(execute)for(let n=0;n<queue.length;n+=20){
  const batch=queue.slice(n,n+20),[live,livePlans]=await Promise.all([fetchState(),readPlans()]);
+ const freshAllowed=await currentSaleIds();
  const sourceMap=new Map(live.items.map(x=>[String(x.product_id),x])),destinationMap=index(livePlans),products=[];
- for(const row of batch){const current=classify(row,sourceMap.get(row.id),destinationMap.get(row.id));if(current.verified){Object.assign(row,current);continue;}assert.equal(current.result,'可提交','提交前状态变化 '+row.id);products.push({commission_rate:row.bps,media_type_list:row.media,product_id:row.id});}
+ for(const row of batch){assert.ok(freshAllowed.has(row.id),'商品已离开AI在售范围');const current=classify(row,sourceMap.get(row.id),destinationMap.get(row.id));if(current.verified){Object.assign(row,current);continue;}assert.equal(current.result,'可提交','提交前状态变化 '+row.id);products.push({commission_rate:row.bps,media_type_list:row.media,product_id:row.id});}
  if(!products.length){await save();continue;}
  const receipt={ids:products.map(x=>x.product_id),request:{auto_enable_new_product_commission:false,product_list:products},status:'提交前已保存'};report.batches.push(receipt);await save();
- try{receipt.response=await laike(`(async()=>{const u=new URL(location.href);if(u.origin!=='https://life.douyin.com'||u.searchParams.get('groupid')!=='1748531528342532'||!document.body.innerText.includes('浙江银泰百货有限公司'))throw Error('来客账户不匹配');const r=await fetch(${JSON.stringify(template.path+'?root_life_account_id=7154217521283860521')},{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify(receipt.request)})});const j=await r.json();return {http:r.status,statusCode:j.status_code,message:j.status_msg||'',successNum:j.success_num,body:j};})()`);}catch(e){receipt.error=e.message;}
+ try{receipt.response=await laike(`(async()=>{const u=new URL(location.href);if(u.origin!=='https://life.douyin.com'||u.searchParams.get('groupid')!==${JSON.stringify(config.laikeGroup)}||!document.body.innerText.includes(${JSON.stringify(config.laikeLabel)}))throw Error('来客账户不匹配');const r=await fetch(${JSON.stringify(template.path+'?root_life_account_id='+config.laikeAccount)},{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify(${JSON.stringify(receipt.request)})});const j=await r.json();return {http:r.status,statusCode:j.status_code,message:j.status_msg||'',successNum:j.success_num,body:j};})()`);}catch(e){receipt.error=e.message;}
  await save();let verified=false;
  for(let a=0;a<10;a++){if(a)await new Promise(r=>setTimeout(r,3000));const after=index(await readPlans(['active']));for(const row of batch)if(correct(after.get(row.id),row)){row.verified=true;row.result='推广中、费率及带货形式已核验';row.after=after.get(row.id).item;}if(batch.every(x=>x.verified)){verified=true;break;}}
  receipt.status=verified?'全部商品已独立核验':'结果待核对，禁止重放';await save();if(!verified)throw Error(receipt.status+' '+file);

@@ -1,11 +1,10 @@
 import assert from 'node:assert/strict';
 import {manualCommissionOverrides} from './manual_commission_overrides.mjs';
 export const fieldSpec={
- id:['商品ID','text'],name:['商品名称','text'],sale:['状态','singleSelect'],price:['售价(元)','currency'],
- target:['指定佣金(%)','number'],linke:['林客','singleSelect'],linkeRate:['林客实际佣金(%)','number'],
- linkeState:['林客佣金状态','singleSelect'],linkeSale:['林客商品状态','singleSelect'],linkeChannels:['林客各渠道佣金','text'],
- linkeTime:['林客状态更新时间','date'],laikeState:['来客推广状态','singleSelect'],laikeRate:['来客佣金(%)','number'],laikeTime:['来客核对时间','date'],note:['来客同步说明','text']};
-export const syncFieldKeys=['linkeTime','laikeTime','linke','linkeRate','laikeState','laikeRate','linkeSale'];
+ id:['商品ID','text'],name:['商品名称','text'],sale:['状态','singleSelect'],
+ linke:['林客推广状态','singleSelect'],linkeRate:['林客佣金比例','text'],
+ laikeState:['来客推广状态','singleSelect'],laikeRate:['来客佣金(%)','text']};
+export const syncFieldKeys=['linke','linkeRate','laikeState','laikeRate'];
 export const textValue=v=>v==null?'':typeof v==='object'?Array.isArray(v)?v.map(textValue).join(','):String(v.name??v.text??v.value??''):String(v);
 export function fieldsFrom(metadata){const all=metadata.data?.fields;assert.ok(Array.isArray(all),'缺少完整字段定义');const required=new Set(['id','sale',...syncFieldKeys]),result={};for(const [key,[name,type]] of Object.entries(fieldSpec)){const matches=all.filter(x=>x.fieldName===name);if(required.has(key)){assert.equal(matches.length,1,'字段不唯一 '+name);assert.equal(matches[0].type,type,'字段类型不符 '+name);}if(matches.length===1&&matches[0].type===type)result[key]=matches[0].fieldId;}return result;}
 export const shanghaiMinute=s=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(s));
@@ -25,11 +24,41 @@ export function linkeFacts(item){
  const channels=Object.entries(config).map(([key,value])=>{const bps=channelBps(value);return (labels[key]||`其他渠道${key}`)+'：'+(bps==null?`收费模式${value?.commission_mode}`:bps/100+'%');}).join('；');
  return {tag:status===1?'已设置':'未设置',state:({0:'未设置',1:'已生效',201:'待审批'})[status]||'需核对',sale:({1:'销售中',2:'已下架'})[Number(item.product_detail?.product_status)]||'未知',actualPercent:valid&&rates.video!==null&&rates.video===rates.live?rates.video/100:null,videoBps:valid?rates.video:null,liveBps:valid?rates.live:null,channels,status};
 }
-export function planRow({record,item,laike,fields,checkedAt,pendingDetail}){
+export function linkeDisplay(item){
+ if(!item||Number(item.product_commission_status)!==1)return '未设置';
+ if(Number(item.effective_commission_mode)===1)return '全部销售额';
+ if(Number(item.effective_commission_mode)!==0)return '未设置';
+ const c=item.effective_commission_config||{},r=creatorRates(c);
+ const fmt=n=>n===null?'未设置':n/100+'%';
+ if(r.video===null&&r.live===null)return '未设置';
+ if(r.video!==r.live)return '达人视频'+fmt(r.video)+'，达人直播'+fmt(r.live);
+ const merchantVideo=channelBps(c['1001']),merchantLive=channelBps(c['2001']);
+ if(merchantVideo!==null&&merchantVideo===merchantLive&&merchantVideo!==r.video)
+  return '商家视频/直播'+fmt(merchantVideo)+'，达人视频/直播'+fmt(r.video);
+ return fmt(r.video);
+}
+export function laikeDisplay(laike){
+ const scope=laike?.scope,raw=laike?.item?.commission_rate;
+ const valid=['active','paused'].includes(scope)&&raw!==null&&raw!==undefined&&/^\d+$/.test(String(raw));
+ return {state:scope==='active'?'已推广':'未推广',rate:valid?Number(raw)/100+'%':'未设置'};
+}
+export function laikeTargetBps(item,actual,target){
+ if(!item||Number(item.product_commission_status)!==1)return null;
+ if(target)return target.bps;
+ if(Number(item.effective_commission_mode)===1){
+  const r=actual?.product_commission_rate_range,lo=Number(r?.from),hi=Number(r?.to);
+  if(!r||!Number.isInteger(lo)||!Number.isInteger(hi)||lo>=hi||hi>8000||hi<100)return null;
+  const existing=Number(actual?.commission_rate);
+  if(existing>=Math.max(lo,100)&&existing<=hi)return existing;
+  return hi;
+ }
+ const rates=creatorRates(item.effective_commission_config);
+ return Number(item.effective_commission_mode)===0&&rates.video!==null&&rates.video===rates.live?rates.video:null;
+}
+export function planRow({record,item,laike,fields,pendingDetail}){
  const id=textValue(record.cells[fields.id]),target=manualCommissionOverrides.get(id),source=linkeFacts(item),actual=laike?.item,scope=laike?.scope;
- const state=({active:'推广中',paused:'已暂停',waiting:'未开通'})[scope]||'未匹配';
- const actualPercent=actual&&['active','paused'].includes(scope)?Number(actual.commission_rate)/100:null;
- const desiredBps=target?.bps??(source.status===1&&source.videoBps===source.liveBps?source.videoBps:null);
+ const display=laikeDisplay(laike),actualPercent=display.rate==='未设置'?null:Number(actual.commission_rate)/100;
+ const desiredBps=laikeTargetBps(item,actual,target);
  let sourceAction='无需修改';
  if(target){
   if(!item)sourceAction='林客未匹配';
@@ -41,29 +70,18 @@ export function planRow({record,item,laike,fields,checkedAt,pendingDetail}){
  }
  const media=actual?.is_only_live?[2]:[1,2];let promotionAction='无需修改';
  if(!item||source.sale!=='销售中')promotionAction='林客未匹配或商品下架，不恢复推广';
+ else if(source.status!==1)promotionAction='林客尚未生效，不开通推广';
  else if(!actual)promotionAction='来客未匹配';
  else if(Number(actual.product_status)!==1)promotionAction='来客商品已下架，不恢复推广';
- else if(desiredBps===null)promotionAction='林客达人视频和直播费率无法统一，单列核对';
- else if(!target&&source.status!==1)promotionAction='林客尚未生效，不开通推广';
+ else if(desiredBps===null)promotionAction='全部销售额或渠道比例不同，核对来客允许区间';
  else if(scope==='active'&&Number(actual.commission_rate)===desiredBps&&media.every(x=>actual.media_type_list?.includes(x)))promotionAction='指定比例及推广状态正确';
  else if(actual.disabled)promotionAction=actual.disabled_reason||'平台禁止推广';
  else if(!actual.product_commission_rate_range||desiredBps<Number(actual.product_commission_rate_range.from)||desiredBps>Number(actual.product_commission_rate_range.to)||desiredBps<100||desiredBps>8000)promotionAction='目标比例超出来客允许区间，不截断或抬高';
  else promotionAction=scope==='active'?'需恢复来客指定比例或带货形式':scope==='paused'?'可按目标比例恢复推广':'可按目标比例开通推广';
- const notes=[];
- if(target)notes.push(`用户指定${target.percent}%`);
- notes.push(`林客${source.state}，${source.sale}`);
- if(source.actualPercent!==null)notes.push(`林客实际达人佣金${source.actualPercent}%`);
- else if(source.channels)notes.push('林客视频/直播费率或模式不同，详见各渠道佣金');
- if(target)notes.push(sourceAction);
- notes.push(`来客${state}${actualPercent===null?'':`，实际${actualPercent}%`}`);
- notes.push(promotionAction);
- if(target&&actualPercent!==null&&actualPercent!==target.percent)notes.push(`来客现存费率与指定${target.percent}%不一致，当前值如实保留`);
- const cells={
-  [fields.linkeTime]:checkedAt,[fields.laikeTime]:checkedAt,[fields.linke]:source.tag,[fields.linkeRate]:source.actualPercent??'',
-  [fields.laikeState]:state,[fields.laikeRate]:actualPercent??'',[fields.linkeSale]:source.sale};
- assert.equal(Object.keys(cells).length,7,'回写只能包含截图红框7个字段');
+ const cells={[fields.linke]:source.tag,[fields.linkeRate]:linkeDisplay(item),[fields.laikeState]:display.state,[fields.laikeRate]:display.rate};
+ assert.equal(Object.keys(cells).length,4,'回写只能包含红框4个字段');
  assert.ok(Object.keys(cells).every(id=>syncFieldKeys.some(key=>fields[key]===id)),'回写包含红框外字段');
- return {id,name:textValue(record.cells[fields.name])||item?.product_detail?.product_name||actual?.product_name||'',recordId:record.recordId,manualTargetPercent:target?.percent??null,source,sourceAction,promotionAction,desiredBps,desiredMedia:media,laikeState:state,laikeActualPercent:actualPercent,note:notes.join('。')+'。',update:{recordId:record.recordId,cells}};
+ return {id,name:textValue(record.cells[fields.name])||item?.product_detail?.product_name||actual?.product_name||'',recordId:record.recordId,manualTargetPercent:target?.percent??null,source,sourceAction,promotionAction,desiredBps,desiredMedia:media,laikeState:display.state,laikeActualPercent:actualPercent,update:{recordId:record.recordId,cells}};
 }
 export function verifyRecords(updates,records,fields){
  const byId=new Map(records.map(x=>[x.recordId,x]));assert.equal(byId.size,records.length,'回读记录重复');const missing=[],mismatches=[];
