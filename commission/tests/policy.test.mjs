@@ -35,3 +35,14 @@ test('全部销售额仅用来客允许区间',()=>{
  assert.equal(laikeTargetBps(item,{product_commission_rate_range:{from:100,to:50}},null),null);
  assert.equal(laikeTargetBps({...item,product_commission_status:201},{},null),null);
 });
+import {targetMatches,verifyRecords} from '../work/commission_feedback_core.mjs';
+test('旧合并渠道与分渠道的同一比例不重复提交',()=>{
+ const c=Object.fromEntries(['1000','2000','3000','4000','5000','7100'].map(k=>[k,{commission_mode:0,commission_ratio:'100'}]));
+ assert.equal(targetMatches(c,{scope:'ordinary',bps:100}),true);
+ assert.equal(targetMatches(c,{scope:'ordinary',bps:200}),false);
+});
+test('佣金文本回读保留百分号和全部销售额',()=>{
+ const updates=[{recordId:'a',cells:{rate:'2%',other:'全部销售额'}}];
+ assert.equal(verifyRecords(updates,[{recordId:'a',cells:{rate:'2%',other:'全部销售额'}}],{linkeRate:'rate',laikeRate:'other'}).verified,true);
+ assert.equal(verifyRecords(updates,[{recordId:'a',cells:{rate:'2',other:'全部销售额'}}],{linkeRate:'rate',laikeRate:'other'}).verified,false);
+});
