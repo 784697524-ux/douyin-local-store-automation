@@ -14,7 +14,7 @@ export function creatorRates(config){return {video:channelBps(config?.['1002']??
 export function targetMatches(config,target){
  const r=creatorRates(config);if(r.video!==target.bps||r.live!==target.bps)return false;
  if(target.scope!=='ordinary')return true;
- const ordinary=['1001','1002','2001','2002','3001','4000',...(config?.['5001']||config?.['5002']?['5001','5002']:['5000']),'7100'];
+ const ordinary=[...(config?.['1001']||config?.['1002']?['1001','1002']:['1000']),...(config?.['2001']||config?.['2002']?['2001','2002']:['2000']),...(config?.['3001']?['3001']:['3000']),'4000',...(config?.['5001']||config?.['5002']?['5001','5002']:['5000']),'7100'];
  return ordinary.every(k=>channelBps(config?.[k])===target.bps);
 }
 export function linkeFacts(item){
@@ -85,7 +85,7 @@ export function planRow({record,item,laike,fields,pendingDetail}){
 }
 export function verifyRecords(updates,records,fields){
  const byId=new Map(records.map(x=>[x.recordId,x]));assert.equal(byId.size,records.length,'回读记录重复');const missing=[],mismatches=[];
- const numbers=new Set([fields.target,fields.linkeRate,fields.laikeRate]),dates=new Set([fields.linkeTime,fields.laikeTime]);
+ const numbers=new Set(),dates=new Set();
  for(const u of updates){const record=byId.get(u.recordId);if(!record){missing.push(u.recordId);continue;}for(const [key,value] of Object.entries(u.cells)){const a=record.cells[key],t=textValue(a);let equal;if(dates.has(key))equal=t.replace('T',' ').slice(0,16)===value;else if(numbers.has(key))equal=value===null||value===''?t==='':t!==''&&Number(t)===value;else equal=t===textValue(value);if(!equal)mismatches.push({recordId:u.recordId,fieldId:key,expected:value,actual:a});}}
  return {expected:updates.length,readback:records.length,missing,mismatches,verified:missing.length===0&&mismatches.length===0&&records.length===updates.length};
 }

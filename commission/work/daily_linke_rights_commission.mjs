@@ -290,7 +290,7 @@ async function saveBatch(items) {
     const live = current.items.find(row => String(row.product_id) === id);
     if (![0,1].includes(Number(live?.product_commission_status))) throw Error("商品"+id+"已有待审批或状态未知，停止本批");
     if(Number(live.product_commission_status)!==Number(item.product_commission_status)
-      ||Number(live.effective_commission_mode)!==Number(item.effective_commission_mode)
+      ||String(live.effective_commission_mode??'')!==String(item.effective_commission_mode??'')
       ||!equalConfig(live.effective_commission_config,item.effective_commission_config))
       throw Error("商品"+id+"提交前配置已变化");
     if (Number(live.product_detail?.product_status) !== 1 || Number(live.product_detail?.product_sub_type) !== 101) throw Error(`商品${id}不再是销售中权益包，停止本批`);

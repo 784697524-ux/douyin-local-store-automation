@@ -4,6 +4,7 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import {preparePage,fetchState,fetchLimits,fetchChangeList,fetchChangeDetail,opencliEval,equalConfig,runSql} from './daily_linke_rights_commission.mjs';
 import {manualCommissionOverrides} from './manual_commission_overrides.mjs';
+import {targetMatches} from './commission_feedback_core.mjs';
 const daily=process.argv.includes('--daily'),outIndex=process.argv.indexOf('--out');
 const out=path.resolve(outIndex>=0?process.argv[outIndex+1]:'outputs/manual-commissions/2026-12-25-138');
 if(daily)assert.ok(outIndex>=0&&out.includes(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Shanghai'}).format(new Date())),'每日运行须指定当天独立输出目录');
@@ -48,8 +49,8 @@ const rows=[];
 for(const target of targets){const item=byId.get(target.id),row={...target,name:item?.product_detail?.product_name||'',beforeStatus:item?Number(item.product_commission_status):null,saleStatus:item?Number(item.product_detail?.product_status):null};rows.push(row);
  if(!item){row.result='林客未匹配，已发起商品同步等待平台';continue;}
  try{row.desired=desired(target,item,limits[target.id]?.traffic_source_range_map);}catch(e){row.result='平台费率区间不允许';row.reason=e.message;continue;}
- if(Number(item.product_commission_status)===1&&same(item,'effective_commission_mode','effective_commission_config',row.desired)){row.result='已按指定费率生效';row.verified=true;row.recordId=String(item.commission_record_id||'');continue;}
- if(Number(item.product_commission_status)===201){const record=String(item.commission_record_id||'');const details=record?await fetchChangeDetail(record):[];const d=details.find(d=>String(d.product_detail?.product_id||d.product_id)===row.id);const exact=Number(d?.commission_mode_after)===0&&equalConfig(d?.commission_config_after,row.desired);row.result=exact?'指定费率已待审批':'已有其他参数待审批，未覆盖';row.verified=exact;row.recordId=record;continue;}
+ if(Number(item.product_commission_status)===1&&Number(item.effective_commission_mode)===0&&targetMatches(item.effective_commission_config,target)){row.result='已按指定费率生效';row.verified=true;row.recordId=String(item.commission_record_id||'');continue;}
+ if(Number(item.product_commission_status)===201){const record=String(item.commission_record_id||'');const details=record?await fetchChangeDetail(record):[];const d=details.find(d=>String(d.product_detail?.product_id||d.product_id)===row.id);const exact=Number(d?.commission_mode_after)===0&&targetMatches(d?.commission_config_after,target);row.result=exact?'指定费率已待审批':'已有其他参数待审批，未覆盖';row.verified=exact;row.recordId=record;continue;}
  if(daily&&row.saleStatus!==1){row.result='商品已下架，重新在售后恢复指定费率';continue;}
  if(![0,1].includes(Number(item.product_commission_status))){row.result='当前费用状态不允许提交';continue;}
  row.result='待提交';
