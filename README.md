@@ -200,3 +200,7 @@ MIT
 - [广告数据契约](ads/references/data-contract.md)
 
 达人采集和林客/来客佣金设置仍分别放在 `talent-info` 与 `linke-laike-commission` 分支。
+
+## 佣金业务规则
+
+- [林客、来客卡券佣金设置规则](https://github.com/784697524-ux/douyin-local-store-automation/blob/linke-laike-commission/commission/COMMISSION_RULES.md)
